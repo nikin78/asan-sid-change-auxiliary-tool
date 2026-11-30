@@ -9,6 +9,61 @@
 
 ---
 
+## [v2.4.1] - 2026-11-29
+
+### 추가 및 정밀 보강 (Added / Hardened — 병원 전체 PC 자산 DB 기반 전수 코드 리뷰)
+* **서울아산병원 전체 PC 자산 DB(`현황` · `N0~N3` · 전산비품 전체 목록) 기반 기종 프로필 정밀화 (`modules/03_Vendor_Bios_Diagnostics.ps1`):**
+  * 관리번호(`C<YY><NNNN><코드>`, `X<YY><NNNN><코드>`)에서 **취득 연도(`<YY>`)와 자산 코드를 함께 분석**해 2013~2014년형 `C14xxxxH3`(`HP Compaq Pro 6300`, `i5-3470`)와 2024년 재사용 코드 `C24xxxxH3`(`HP Elite Tower 800 G9`, `i5-13500` DDR5)를 정확히 구분.
+  * 요약표 외 실전 자산 코드 `HD`(`HP ProDesk 600 G2 DM`), `HB/HC/HE/H9/NH`(HP 워크스테이션·미니·노트북), `DP`(`Dell Precision`), `NL/L6/L7`(LG), `NS`(삼성 노트북), `Surface` 단축키 지원 추가.
+  * 재등록·연구용 혼합 코드(`H7`, `H0`, `J1`, `M1` 등)가 비-HP 보드(삼성·ASUS 등)를 `HP`로 잘못 덮어쓰지 않도록 보호하고, `"Samsung Desktop System"`·`"HP Desktop"` 같은 범용 SMBIOS 문자열보다 실제 세부 모델명을 우선 채택.
+* **기종별 BIOS 교차 검증 오탐 원천 제거 (`modules/03_Vendor_Bios_Diagnostics.ps1`):**
+  * **HP ProDesk 600 G1/G2(`H4`·`HS`·`H6`·`HD`, 1,600여 대) `Legacy Support` 우선순위 반영:** 구형 HP BIOS에서 단독 `Legacy Support = Enable`일 때 비활성 상태로 남아 있는 `Secure Boot = Enable` WMI 값 때문에 `SecureBoot = Conflict` 거짓 경고가 뜨던 문제 해결.
+  * **부분 포트 비활성(`Front USB Ports = Disable` 등) 및 장착된 USB 포트 잠금 오탐 차단:** 전면 포트만 꺼진 경우 전체 포트 차단(`PortBlocked`)으로 오판하지 않도록 분리하고, 물리 USB가 이미 Windows에 정상 인식된 상태(`$physicalUsbCount > 0`)에서는 절대 `PortBlocked`로 재부팅 버튼을 잠그지 않도록 개선.
+  * **Dell `biosattributes`(`BooleanAttribute` 포함)·`SataOperation`(`RAID On`/VMD)·`UefiBootPathSecurity`·`MicrosoftUefiCa` 및 HP `Third-Party UEFI CA`·`VMD` 진단 근거 수집 추가**, 삼성(`S8/S9`) Hot-Plug 시 `Fast BIOS Mode` 안내 및 Secured-Core PC `UEFI:NTFS` 보안 부팅 안내 세분화.
+* **다중 파티션 USB 및 제조사별 UEFI NVRAM 부팅 인식 정밀도 극대화 (`modules/02`, `04`, `06`):**
+  * **숨김 `FAT32`/`GPT-EFI` 파티션 우선순위 상향 (HP·Dell UEFI 호환성 보장):** `(숨김 FAT32 EFI) + (마운트된 NTFS 부팅파일) + (일반 공간)` 구조에서 미마운트 숨김 `FAT32/ESP` 파티션(점수 90)이 마운트된 `NTFS` 파티션(점수 75)보다 항상 우선 선택되도록 조정해 `NTFS` 직접 부팅을 지원하지 않는 HP·Dell 보드에서도 100% 정상 부팅되도록 개선(임시 마운트 실패 시 보조 파티션 자동 폴백 포함).
+  * **Intel VMD / RST(`RAID On`) 내장 NVMe·SATA 오분류 원천 차단 (`Get-UsbPnpDiskLookup`):** `Enum\USB4` 컨테이너 지원 및 최신 브릿지 칩(`RTL9220`, `ASM2464`, `SM2320`, `JMS586`, `VL715`, `GL322x`, `NS1068` 등)을 추가하는 한편, 비-USB 컨테이너 내장 슬롯이 핫플러그 속성만으로 외장 USB로 빠지지 않도록 고정.
+  * **HP 빈 클래스 항목(`USB Floppy/CD`)·OEM 복구 파티션(`Samsung/HP/Dell Recovery`)·보조 `.efi`(`fbx64`, `MokManager`, `mmx64`) 배제 및 동일 제조사 외장 SSD(`Samsung T7` 등)·범용 컨트롤러(`VendorCo ProductCode`) 매칭 강화**, 내장 `500GB` HDD 용량 토큰이 동용량 외장 SSD를 차단하던 버그 수정, GUI 기본 선택 우선순위(`실행 USB` > `정확 일치` / `EFI 직접 부팅` > `범용 항목`) 정교화.
+* **IDE 저장 충돌 방지 및 `PSScriptAnalyzer` 경고 0건 유지 (`.editorconfig`, `.vscode/settings.json`, `PSScriptAnalyzerSettings.psd1`).**
+
+---
+
+## [v2.4.0] - 2026-11-29
+
+### 추가 및 대폭 개선 (Added / Overhauled)
+* **다중 파티션 WinPE 부팅 디스크(`PhoenixPE Builder`, `DISM++`, `Rufus UEFI:NTFS`, `Bootice`, `Ventoy`) 인식 엔진 전면 개편 (`modules/01`, `02`, `04`):**
+  * **GPT 복구 GUID(`{de94bba4-06d1-4d40-a16a-bfd50179d6ac}`) 스킵 버그 제거:** `DISM++`, `DiskPart`, `Bootice` 등이 USB의 숨김 EFI·WinPE 파티션에 부여하는 복구 GUID 파티션을 통째로 건너뛰어 `(일반 내장 공간)`만 남고 부팅 디스크 미인식으로 빠지던 치명 결함을 해결.
+  * **숨김 MBR 파티션 타입 확장 및 무마운트 VBR 파일시스템 판별 (`Get-RawPartitionFsHint`):** `Bootice` EISA 숨김 EFI(`0x12`), 숨김 NTFS(`0x17`), WinRE(`0x27`)를 추가하고, `Get-Volume`이 `$null`을 반환하는 숨김 파티션도 디스크 오프셋 읽기 전용 512바이트 VBR 시그니처(`FAT12/16/32`, `NTFS`, `exFAT`)로 정확히 식별.
+  * **정밀 EFI 부트로더 탐색 및 우선순위 점수화 (`Find-BestEfiBinaryOnRoot`):** `\EFI\BOOT\BOOTX64.EFI`, `\EFI\Microsoft\Boot\bootmgfw.efi`, `\EFI\BOOT\grubx64.efi`, `\bootmgr.efi`+`BCD`, 2단계 `\EFI\*\*.efi` 커스텀 로더까지 전수 탐색하되(`memtest.efi`·`Rufus` 드라이버 제외), 전용 `FAT` EFI 파티션(예: `UEFI_NTFS`)을 `NTFS`/`exFAT`보다 우선 선택하도록 점수화(`exFAT` 데이터 파티션 단독 오탐 방지).
+  * **`DISM++`/`bcdboot` 계열 `"Windows Boot Manager"` USB NVRAM 항목 매칭 허용 (`Find-MatchedUsbNvramEntries`):** 파티션 경로(`device`)가 내장 디스크가 아닌 연결된 USB 파티션과 정확히 일치할 때는 설명이 `"Windows Boot Manager"`라도 제외하지 않고 1단계(Tier 1) 정확 일치로 매칭.
+* **자체 실행(`(EFI) + (부팅파일) + (일반 내장 공간)` 구조에서 실행) USB 자동 인지 (`Get-SelfHostLocationInfo`):**
+  * 다중 파티션 USB의 일반 저장 공간 파티션에 `SID_Change_Aux_Tool.bat`을 넣어 실행할 때 자기 자신의 물리 디스크를 `실행 USB`(`IsSelfHostUsb`)로 최우선 정렬·자동 선택하고, 고정형(`Fixed`)으로 잡히는 외장 SSD/USB도 내장 디스크로 오분류되지 않도록 보호.
+  * 목록에 `모델명 (WinPE 볼륨 라벨)`과 확인된 EFI 파티션 문자를 함께 표시해 직관성 향상.
+* **NVRAM 미등록(Hot-Plug) WinPE USB 1회성 직접 EFI 부팅 등록 (`Invoke-DirectUsbEfiBootSetup`, `modules/03`, `04`, `06`):**
+  * Windows가 켜진 상태에서 꽂아 메인보드 NVRAM에 아직 올라오지 않은 WinPE USB라도, 확인된 EFI 파티션과 `.efi` 경로를 이용해 임시 펌웨어 부팅 항목(`bcdedit /create ... /application firmware` + `bootsequence`)을 1회성(`BootNext`)으로 직접 등록하고 즉시 해당 USB로 재부팅(USB 원본 쓰기 0건 유지, 실패 시 고급 부팅 자동 폴백).
+  * 단일 통합 USB 표(`RefreshPreSid`)에서 일부 NVRAM 항목 존재 시 다른 물리 USB가 숨겨지던 `if/elseif` 분기를 통합해 연결된 모든 부팅 USB가 누락 없이 표시되도록 개선.
+
+---
+
+## [v2.3.1] - 2026-11-28
+
+### 버그 수정 및 안정화 (Fixed / Hardened)
+* **내장 AHCI 핫플러그 SATA 디스크 및 마운트된 가상 디스크(`.vhdx`) 분류 안전장치 강화 (`modules/02_Bootloader_Conflict_Module.ps1`):**
+  * BIOS에서 SATA Hot-Plug가 켜진 보조 내장 HDD/SSD가 `Capabilities`/`RemovalPolicy`만으로 외장 USB로 오분류되어 1단계 잔존 부트로더 점검에서 누락되던 문제를 해결(`Enum\USB`·`Enum\USBSTOR` 실제 `ContainerID` 일치 및 내장 버스 제외 가드 적용).
+  * `Get-UsbPnpDiskLookup`을 직접 `.NET Registry` 조회 방식으로 전환해 PnP 인스턴스 ID 내 특수문자(`[`, `]`, `*`) 와일드카드 오류를 차단하고 스캔 속도를 개선.
+  * 탐색기에 마운트된 `.vhd`/`.vhdx` 파일(`BusType = File Backed Virtual`)을 `VIRTUAL_PROTECTED`(`가상 디스크 보호됨`)로 자동 보호하고, 미마운트 부트 파티션 점검 시 `\\?\Volume{GUID}\` 직접 탐색을 우선 수행해 불필요한 임시 문자 할당(`diskpart`)과 탐색기 자동 실행 창을 최소화.
+* **USB NVRAM 매칭 오탐 및 유령(`unknown`) 항목 원천 차단 (`modules/03`, `04`):**
+  * 일반 데이터용 비부팅 USB(`AnyEfiReadyUsb = $false`) 연결 시에도 4단계 범용 NVRAM 매칭이 무조건 허용되던 조건식 결함을 수정.
+  * 과거 연결 이력만 남은 끊어진 NVRAM 유령 항목(`device = unknown`)과 USB 유선랜 어댑터(`Realtek USB GbE Family Controller`, `Ethernet`, `LAN` 등)가 부팅 USB로 오매칭되지 않도록 차단.
+  * 모델명 단일 토큰에서 용량·수식어(`Plus`, `Pro`, `256GB`, `10G`, 단독 `Realtek` 등) 노이즈를 제외하고 영숫자 경계(`(?<![A-Za-z0-9])...(?![A-Za-z0-9])`)를 적용해 부분 문자열 오탐 차단.
+* **BIOS 진단 정확도, 도메인 PC 응답성 및 GUI 마감 보강 (`modules/01`, `02`, `03`, `05`, `06`, `07`):**
+  * HP `HP_BIOSOrderedList`(`UEFI Boot Order`) 단독으로 `USB Boot = Enabled`로 단정하지 않도록 보정(절대 규칙 #5 준수), `HP_BIOSEnumeration` 우선 조회 및 세미콜론(`;`) 구분자·`H0` 자산 코드·Dell `DeployedMode` 지원 추가.
+  * `Get-LocalMachineSid`에서 로컬 SAM(`Get-LocalUser`)을 우선 조회하고 `Win32_UserAccount`에 로컬 `Domain` 필터를 추가해 망분리/도메인 PC에서의 WMI 지연 방지.
+  * 진단 리포트 마스킹(`ConvertTo-MaskedDiagnosticText`)을 따옴표 값·이스케이프 JSON·`net use` 자격증명까지 확장하고, GUI 팝업/상태 동기화(`finally` 내 `SyncButtonStates`, 유효 SID 검증, WinPE 비상 창 DPI·더블클릭·충돌 행 강조, 한국어 BIOS 안내 문구)를 다듬음.
+* **문서 개편 (`README.md`):** 현장 작업자가 바로 읽고 따라 하기 쉽도록 안내서 문체와 구성을 자연스러운 한국어 중심으로 전면 재작성.
+
+---
+
 ## [v2.3.0] - 2026-11-27
 
 ### 추가 및 고도화 (Added / Enhanced)

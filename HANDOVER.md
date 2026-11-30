@@ -1,14 +1,50 @@
 # [인수인계서] SID 변경 사전·사후 보조 툴 (`SID_Change_Aux_Tool.bat`)
 
 > [!IMPORTANT]
-> **현재 버전: `v2.3.0` (2026-11-27 작업 기준 — 실장비 인벤토리 반영 및 부팅 디스크·BIOS 탐지 고도화 완료):**
-> 기존 `USB_Reboot.bat`을 **WinPE 기반 SID 변경 작업의 사전·사후 보조 툴(`SID_Change_Aux_Tool.bat`)**로 확장하고, **병원 전체 PC 인벤토리(`S4/S5/S8/S9`, `H0/H1/H2/H3/H4/HS/H6/H8`, `D1/D8`) 세대별 프로필, UASP 외장 NVMe/SSD 인클로저(`RTL9210B-CG`·`HSEN 10G-NVME`·`JMicron`·`FireCuda`) PnP `ContainerID` 분류, 무파일 인메모리 `QueryDosDeviceW` 숨김 EFI 커널 볼륨 매핑, HP G8/G9 체크박스(`Checked`/`Unchecked`)·한글 BIOS·Dell `AttributeValue`·Lenovo WMI·4중 신호(`Win32_DeviceGuard` 포함) Secure Boot 교차 검증, Hot-Plug 부팅 디스크 UX 및 178개 자동/레이아웃 테스트**까지 완료했습니다.
+> **현재 버전: `v2.4.1` (2026-11-29 작업 기준 — 병원 전체 PC 자산 DB 전수 대조·기종별 BIOS/USB 오탐 제거, 다중 파티션 `PhoenixPE`/`DISM++` 인식 및 1회성 직접 EFI 부팅 완료):**
+> 기존 `USB_Reboot.bat`을 **WinPE 기반 SID 변경 작업의 사전·사후 보조 툴(`SID_Change_Aux_Tool.bat`)**로 확장하고, **병원 전체 자산 DB(`S3~S9/NS`, `H0~H9/HD/HB/HC/HE/NH`, `D1/D8/DP`, `L6/L7/NL`, 재사용 `C24xxxxH3`, 혼합 `H7`) 정밀 식별, HP G1/G2 단독 `Legacy Support` 오탐 제거·부분 포트 잠금 오탐 제거·Intel VMD(`RAID On`) 내장 디스크 보호, 다중 파티션 USB 숨김 `FAT32/ESP` 최우선 선택 및 Hot-Plug 1회성 EFI 직접 부팅(`Invoke-DirectUsbEfiBootSetup`), 224개 자동/레이아웃 테스트 및 `PSScriptAnalyzer` 0건**까지 완료했습니다.
 > 사용자 안내서는 [README.md](README.md), 변경 이력은 [CHANGELOG.md](CHANGELOG.md), 상세 의사결정 배경은 [docs/DIRECTION_AND_DECISIONS.md](docs/DIRECTION_AND_DECISIONS.md)를 참고하세요.
-> **다음에 해야 할 일:** 개선된 `v2.3.0` 빌드로 **5단계 실장비 재검증(Samsung `S8/S9`, HP `H1/H2/H6/H8`, Dell `D1/D8`, 실제 WinPE, 공유 프린터)** 후 최종 확정.
+> **다음에 해야 할 일:** 개선된 `v2.4.1` 빌드로 **5단계 실장비 재검증(다중 파티션 PhoenixPE/DISM++ USB, Samsung `S8/S9`, HP `H1/H2/H4/H6/H8`, Dell `D1/D8`, 공유 프린터)** 후 최종 확정.
 
 ---
 
-## 0. 최근 작업 세션 인수인계 요약 (2026-11-27 `v2.3.0` 업데이트)
+## 0. 최근 작업 세션 인수인계 요약 (2026-11-29 `v2.4.0` → `v2.4.1` 병원 DB 기반 전수 리뷰 및 다중 파티션 USB 직접 부팅)
+
+### 2026-11-29 추가 완료 (`v2.4.1` — 병원 전체 IT 자산 DB 전수 대조 및 재귀 코드 리뷰)
+1. **병원 실장비 DB(9,803대 + 교체분 `D8` 4,436대 + 전산비품 1.2만 대) 전수 반영 (`modules/03`):**
+   * 관리번호 내 연도(`<YY>`)·CPU·SMBIOS를 교차 분석해 구형 `C14xxxxH3`(`Compaq Pro 6300`)와 2024년 재사용 `C24xxxxH3`(`Elite Tower 800 G9` `i5-13500`)를 분리하고, `HD`(`ProDesk 600 G2 DM`), `DP`(`Dell Precision`), `HB/HC/HE/H9/NH`, `NL/L6/L7`, `NS`, `Surface` 지원 및 혼합 코드(`H7`, `H0`)의 타 제조사 덮어쓰기 방지.
+   * HP G1/G2(`H4/HS/H6/HD`) 단독 `Legacy Support = Enable` 우선순위 적용으로 거짓 `SecureBoot = Conflict` 제거, 전면 포트만 비활성화된 경우나 물리 USB가 이미 연결된 경우 `PortBlocked` 잠금 오탐 제거, Dell `BooleanAttribute`·`SataOperation`(VMD/RAID)·`UefiBootPathSecurity`·`MicrosoftUefiCa` 수집 추가.
+2. **HP·Dell UEFI 호환성 및 NVRAM 매칭 정밀화 (`modules/02`, `04`, `06`):**
+   * 미마운트 숨김 `FAT32/GPT-ESP` 파티션(점수 90)을 마운트된 `NTFS` 파티션(점수 75)보다 우선 선택해 `NTFS` 직접 부팅을 못 읽는 HP·Dell 보드에서도 숨김 `FAT32` EFI로 정확히 부팅(임시 마운트 실패 시 보조 파티션 폴백 유지).
+   * Intel VMD/RST 내장 디스크 오분류 방지, `fbx64`/`MokManager`/`mmx64` 보조 `.efi` 스킵, HP 빈 `USB Floppy/CD`·`Samsung/HP/Dell Recovery` 배제, `Samsung T7` 등 브랜드+시리즈 2글자 조합 및 `VendorCo ProductCode` 지원, 내장 `500GB` 용량 토큰의 외장 SSD 오차단 수정, GUI 행 자동 선택 우선순위 개선.
+3. **IDE 저장 충돌 방지 설정(`.editorconfig`, `.vscode/settings.json`, `PSScriptAnalyzerSettings.psd1`) 추가 및 정적 분석 0건 달성.**
+
+### 2026-11-29 완료한 작업 (`v2.3.1` → `v2.4.0` — PhoenixPE / DISM++ / 다중 파티션 자체 실행 USB 미인식·부팅 불가 근본 해결)
+1. **다중 파티션 WinPE 부팅 디스크(`PhoenixPE Builder`, `DISM++`, `Rufus UEFI:NTFS`, `Bootice`) 미인식 원인 전수 해결 (`modules/01`, `02`, `04`):**
+   * `Get-PhysicalUsbInfo`에서 `DISM++`/`DiskPart`/`Bootice`가 숨김 USB EFI·WinPE 파티션에 부여하는 GPT 복구 GUID(`{de94bba4-06d1-4d40-a16a-bfd50179d6ac}`)를 건너뛰던 치명 버그를 제거하고, 숨김 MBR 타입(`0x12` EISA, `0x17` 숨김 NTFS, `0x27` WinRE) 및 읽기 전용 512바이트 VBR 시그니처 판별(`Get-RawPartitionFsHint`)을 추가.
+   * `Find-BestEfiBinaryOnRoot`로 표준 `BOOTX64.EFI`, `bootmgfw.efi`, `grubx64.efi`, `bootmgr.efi`+`BCD`, `\EFI\*\*.efi` 커스텀 PE 로더를 탐색하고, 전용 `FAT12/16/32` EFI 파티션(예: `UEFI_NTFS`, Score 115)을 `NTFS`/`exFAT`(Score 75)보다 우선 선택하도록 점수화(`exFAT` 단독 일반 파티션 오탐 방지).
+   * `Find-MatchedUsbNvramEntries`에서 `DISM++`/`bcdboot`로 생성되어 이름이 `"Windows Boot Manager"`인 USB NVRAM 항목도 파티션 경로(`$matchesUsbDev`)가 USB와 일치할 때 Tier 1로 정상 매칭되도록 수정(내장 OS `{bootmgr}` 및 내장 파티션은 계속 차단).
+2. **`(EFI) + (부팅파일) + (일반 내장 공간)` 자체 실행 USB 인지 (`Get-SelfHostLocationInfo`):**
+   * 일반 내장 공간 파티션에 둔 `SID_Change_Aux_Tool.bat`을 직접 실행할 때 `SELF_PATH`가 위치한 물리 디스크를 `IsSelfHostUsb = $true`(`실행 USB`)로 식별해 내장 디스크 오분류를 막고 USB 목록 최상단에 자동 선택, `모델명 (WinPE 볼륨 라벨)` 표시 지원.
+3. **Hot-Plug(NVRAM 미등록) 상태 즉시 1회성 UEFI EFI 직접 부팅 (`Invoke-DirectUsbEfiBootSetup`, `modules/03`, `04`, `06`):**
+   * Windows 실행 중 꽂아 NVRAM 목록에 아직 없는 WinPE USB라도 `bcdedit /create ... /application firmware` + `device` + `path` + `bootsequence`로 1회성 `BootNext` 부팅 항목을 직접 등록해 `선택한 USB로 재부팅` 한 번으로 바로 WinPE로 진입(USB 매체 쓰기 0건, 실패 시 고급 부팅 폴백).
+   * `RefreshPreSid`에서 기존 NVRAM 매칭 유무와 무관하게 연결된 모든 물리 부팅 USB를 통합 표에 함께 노출하도록 개선.
+
+### 2026-11-28 완료한 작업 (`v2.3.0` → `v2.3.1` — 전 모듈 재귀 코드 리뷰, 엣지 케이스 수정, 사용자용 `README.md` 개편, GitHub Release 배포)
+1. **내장 AHCI 핫플러그 디스크 오분류 차단 및 무마운트 볼륨 점검 (`modules/02_Bootloader_Conflict_Module.ps1`):**
+   * BIOS에서 SATA Hot-Plug가 켜진 내장 보조 HDD/SSD가 `Capabilities`/`RemovalPolicy`만으로 외장 USB로 빠져 1단계 부트로더 점검에서 누락되던 결함을 수정(`Enum\USB`·`Enum\USBSTOR` 실제 `ContainerID` 일치 시에만 USB로 인정하고 고정 내장 버스는 보존).
+   * `Get-UsbPnpDiskLookup`을 `.NET Registry` 직접 조회로 개편해 PnP 경로 내 `[` `]` `*` 와일드카드 버그를 없애고 조회 속도를 단축.
+   * 마운트된 `.vhd`/`.vhdx` 가상 디스크(`File Backed Virtual`)를 `VIRTUAL_PROTECTED`로 보호하고, 1단계 읽기 전용 점검 시 `\\?\Volume{GUID}\` 직접 탐색을 우선 수행해 불필요한 `diskpart` 임시 문자 마운트와 탐색기 자동 실행 팝업을 제거.
+2. **NVRAM 유령 항목·USB 랜카드·비부팅 데이터 USB 오매칭 차단 (`modules/03`, `04`):**
+   * `Get-PreSidStep2Snapshot`에서 비부팅 일반 데이터 USB(`AnyEfiReadyUsb = $false`)까지 4단계 범용 NVRAM 매칭을 허용하던 항상 참(`-or ($usbDisks.Count -gt 0)`) 버그 수정.
+   * 이전 작업자의 분리된 USB/디스크에서 남은 `device = unknown` 유령 NVRAM 항목 및 USB 유선랜 동글(`Realtek USB GbE Family Controller`, `Ethernet`, `LAN`)을 후보에서 원천 제외.
+   * 모델명 토큰에서 `Plus`, `Pro`, `256GB`, `10G`, 단독 `Realtek` 등 범용 노이즈를 걸러내고 영숫자 경계(`(?<![A-Za-z0-9])...(?![A-Za-z0-9])`)를 적용.
+3. **BIOS 교차 검증(Rule #5), 도메인 PC SID 지연 방지, 보안 마스킹 및 GUI 마감 (`modules/01`, `03`, `05`, `06`, `07`):**
+   * HP `HP_BIOSOrderedList` 단독으로 `Enabled`를 추정하던 분기를 제거해 Rule #5를 엄격히 유지하고, `HP_BIOSEnumeration` 우선 조회·세미콜론(`;`) 구분자·누락된 `H0` 자산 코드·Dell `DeployedMode` 지원 및 한국어 BIOS 안내 문구 정돈.
+   * `Get-LocalMachineSid`에서 `Get-LocalUser`를 1순위로 호출하고 `Win32_UserAccount`에 로컬 도메인 조건을 부여해 AD 도메인/망분리 환경의 WMI 타임아웃을 예방.
+   * `ConvertTo-MaskedDiagnosticText` 마스킹 범위 확장(따옴표 값·이스케이프 JSON·`net use`), `RefreshPreSid`/`RefreshPostSid` `finally` 버튼 동기화 보장, `WinPE` 비상 창 DPI/더블클릭/충돌 색상 통일.
+4. **일반 사용자 눈높이 `README.md` 전면 재작성 및 GitHub Release `v2.3.1` 배포:**
+   * 개발자 배지·복잡한 다이어그램·내부 API 용어를 걷어내고 현장 담당자가 바로 읽고 따라 할 수 있는 자연스러운 안내서로 [`README.md`](README.md)를 개편(관리자/개발자용 상세 명세는 하단 `<details>`에 수록).
 
 ### 2026-11-27 완료한 작업 (`v2.2.0` → `v2.3.0` — 실장비 피드백 반영 및 전반적 코드 리뷰 개선)
 1. **병원 망분리/교체 대상 PC 전체 인벤토리(9,803대 + 신규 교체분) 기종 매핑 반영 (`modules/03_Vendor_Bios_Diagnostics.ps1`):**

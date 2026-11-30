@@ -325,7 +325,7 @@ Assert-Eq $ddRo.FriendlyName "Kanguru SS3 Write-Protected USB" "KO select-disk l
 Assert-Eq $ddRo.IsUsb $true "Write-protected USB detected as USB"
 Assert-Eq $ddRo.IsReadOnly $true "KO Current Read-only State : Yes detected"
 
-# 8b. Korean detail partition with '문자' header and CJK wide-char volume row
+# 8b. Korean detail partition with 'Ltr' (\uBB38\uC790) header and CJK wide-char volume row
 $koVol = U "\uBCFC\uB968"
 $koLtr = U "\uBB38\uC790"
 $dpDetPartKo2 = @(
@@ -649,7 +649,7 @@ if ($guiAvail) {
         $formClosedFired = $false
         $guiBundle.Form.Opacity = 0
         $guiBundle.Form.ShowInTaskbar = $false
-        $guiBundle.Form.Add_Shown({ param($s,$e) $s.Close() })
+        $guiBundle.Form.Add_Shown({ param($s) $s.Close() })
         $guiBundle.Form.Add_FormClosed({ $script:testFormClosedFlag = $true })
         $script:testFormClosedFlag = $false
         try {
@@ -780,6 +780,216 @@ Assert-Eq $sbLegacy.State "Off" "Legacy MBR mode resolves SecureBoot as Off (Leg
 
 $vSamNoMatch = Resolve-BiosCrossCheckVerdict "Samsung" "Unknown" "" $false $false "" $false 1 0
 Assert-Eq $vSamNoMatch.UsbBootState "SuspectedDisabled" "Samsung with physical USB plugged in & 0 NVRAM matches flags SuspectedDisabled"
+
+# 12g. v2.3.1 Recursive Review Regressions (H0 profile, ghost 'unknown' NVRAM, USB NIC exclusion, token boundaries, Rule #5 HP BootOrder, masking)
+$profH0 = Resolve-HospitalModelProfile "HP" "HP" "Desktop PC" "Intel(R) Core(TM) i5-10500" "C200412H0"
+Assert-Eq $profH0.AssetCode "H0" "Hospital asset code H0 extracted from C200412H0"
+Assert-Eq $profH0.GenFamily "HP_G8_G9" "H0 mapped to modern HP checkbox BIOS family"
+
+$ghostAndNicBcd = @(
+    @{ Identifier = "{a1111111-1111-1111-1111-111111111111}"; Description = "UEFI: SanDisk, Partition 1"; Device = "unknown"; Path = "\EFI\BOOT\BOOTX64.EFI" },
+    @{ Identifier = "{a2222222-2222-2222-2222-222222222222}"; Description = "UEFI: Realtek USB GbE Family Controller"; Device = ""; Path = "" },
+    @{ Identifier = "{a3333333-3333-3333-3333-333333333333}"; Description = "UEFI: FooBAR SSD"; Device = ""; Path = "" }
+)
+$mGhostNic = @(Find-MatchedUsbNvramEntries $ghostAndNicBcd @() @() @("SanDisk", "BAR") @() $true)
+Assert-Eq $mGhostNic.Count 0 "Ghost NVRAM entry (device=unknown), USB GbE NIC, and partial substring 'FooBAR' are all strictly excluded"
+
+$noiseUsb = @([PSCustomObject]@{ Number = 95; FriendlyName = "Samsung BAR Plus 256GB"; Size = 256GB; IsReadOnly = $false })
+$noiseInt = @([PSCustomObject]@{ Number = 0; FriendlyName = "Samsung SSD 980"; Size = 500GB; IsReadOnly = $false })
+$noiseInfo = Get-PhysicalUsbInfo $noiseUsb $noiseInt
+Assert-True ($noiseInfo.UsbStrictModelPatterns -notcontains "Plus" -and $noiseInfo.UsbStrictModelPatterns -notcontains "256GB") "Marketing/capacity noise tokens ('Plus', '256GB') excluded from UsbStrictModelPatterns"
+
+$nonBootDataMatch = @(Find-MatchedUsbNvramEntries $genericEntries @() @() @("DataStick") @() $false)
+Assert-Eq $nonBootDataMatch.Count 0 "Non-bootable data USB (AnyEfiReadyUsb=false) never triggers generic Tier 4 NVRAM match"
+
+$hpOrderOnly = Resolve-HpBiosDiagnostics @() @([PSCustomObject]@{ Name = "UEFI Boot Order"; Value = "OS Boot Manager,USB Flash Drive" })
+Assert-Eq $hpOrderOnly.UsbState "UnverifiableHP" "HP UEFI Boot Order alone stays UnverifiableHP (Rule #5 preserved)"
+
+$hpSemiMock = @([PSCustomObject]@{ Name = "USB Storage Boot"; CurrentValue = ""; Value = "*Checked;Unchecked" })
+Assert-Eq (Resolve-HpBiosDiagnostics $hpSemiMock).UsbState "Enabled" "HP semicolon-delimited '*Checked;Unchecked' parsed as Enabled"
+
+$dellDepMock = @([PSCustomObject]@{ AttributeName = "SecureBoot"; AttributeValue = "DeployedMode" })
+Assert-Eq (Resolve-DellBiosDiagnostics $dellDepMock).SecureBootWmi "On" "Dell SecureBoot='DeployedMode' parsed as On"
+
+$maskAdv = ConvertTo-MaskedDiagnosticText 'password = "My Secret 123" {\"apikey\":\"tok_999\"} net use \\10.1.1.5\ipc$ Pass#123 /user:admin'
+Assert-True ($maskAdv -notmatch "My Secret 123|tok_999|Pass#123") "Enhanced ConvertTo-MaskedDiagnosticText redacts quoted values, escaped JSON, and net use credentials"
+
+$virtGuiSt = Format-BootloaderGuiStatus ([PSCustomObject]@{ State = "VIRTUAL_PROTECTED" })
+Assert-Eq $virtGuiSt.Kind "Info" "VIRTUAL_PROTECTED disk formatted cleanly for GUI"
+
+# ==============================================================================
+# 13. v2.4.0 Multi-Partition WinPE USB (PhoenixPE / DISM++ / Self-Hosted) & Direct EFI Boot Regression Tests
+# ==============================================================================
+Write-Host "`n--- [13] v2.4.0 Multi-Partition WinPE USB & Direct EFI Boot Tests ---" -ForegroundColor Yellow
+
+$peMockRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("SidAuxTest_v240_" + [guid]::NewGuid().ToString("N"))
+try {
+    $dirFatEfi = Join-Path $peMockRoot "Part_UEFI_NTFS"
+    $dirPeNtfs = Join-Path $peMockRoot "Part_PhoenixPE"
+    $dirDataExfat = Join-Path $peMockRoot "Part_UserData"
+    $dirCustomEfi = Join-Path $peMockRoot "Part_CustomLoader"
+
+    [void](New-Item -ItemType Directory -Path (Join-Path $dirFatEfi "EFI\Boot") -Force)
+    [void](New-Item -ItemType Directory -Path (Join-Path $dirFatEfi "EFI\Rufus") -Force)
+    [System.IO.File]::WriteAllText((Join-Path $dirFatEfi "EFI\Boot\bootx64.efi"), "MZ")
+    [System.IO.File]::WriteAllText((Join-Path $dirFatEfi "EFI\Rufus\ntfs_x64.efi"), "MZ")
+
+    [void](New-Item -ItemType Directory -Path (Join-Path $dirPeNtfs "EFI\Microsoft\Boot") -Force)
+    [void](New-Item -ItemType Directory -Path (Join-Path $dirPeNtfs "sources") -Force)
+    [System.IO.File]::WriteAllText((Join-Path $dirPeNtfs "EFI\Microsoft\Boot\bootmgfw.efi"), "MZ")
+    [System.IO.File]::WriteAllText((Join-Path $dirPeNtfs "EFI\Microsoft\Boot\BCD"), "BCD")
+    [System.IO.File]::WriteAllText((Join-Path $dirPeNtfs "sources\boot.wim"), "WIM")
+
+    [void](New-Item -ItemType Directory -Path $dirDataExfat -Force)
+    [System.IO.File]::WriteAllText((Join-Path $dirDataExfat "SID_Change_Aux_Tool.bat"), "@echo off")
+
+    [void](New-Item -ItemType Directory -Path (Join-Path $dirCustomEfi "EFI\Rufus") -Force)
+    [void](New-Item -ItemType Directory -Path (Join-Path $dirCustomEfi "EFI\PhoenixPE") -Force)
+    [System.IO.File]::WriteAllText((Join-Path $dirCustomEfi "EFI\Rufus\ntfs_x64.efi"), "MZ")
+    [System.IO.File]::WriteAllText((Join-Path $dirCustomEfi "EFI\PhoenixPE\memtest.efi"), "MZ")
+    [System.IO.File]::WriteAllText((Join-Path $dirCustomEfi "EFI\PhoenixPE\PhoenixX64.efi"), "MZ")
+
+    # 13a. Find-BestEfiBinaryOnRoot priority & memtest/Rufus driver filtering
+    Assert-Eq (Find-BestEfiBinaryOnRoot $dirFatEfi) "\EFI\BOOT\BOOTX64.EFI" "Find-BestEfiBinaryOnRoot locates standard BOOTX64.EFI"
+    Assert-Eq (Find-BestEfiBinaryOnRoot $dirPeNtfs) "\EFI\Microsoft\Boot\bootmgfw.efi" "Find-BestEfiBinaryOnRoot locates DISM++/bcdboot bootmgfw.efi"
+    Assert-Eq (Find-BestEfiBinaryOnRoot $dirCustomEfi) "\EFI\PhoenixPE\PhoenixX64.efi" "Find-BestEfiBinaryOnRoot skips Rufus driver & memtest.efi to find custom PE loader"
+    Assert-Eq (Find-BestEfiBinaryOnRoot $dirDataExfat) "" "Find-BestEfiBinaryOnRoot returns empty on plain user data partition"
+
+    # 13b. Multi-partition PhoenixPE + Rufus UEFI_NTFS + Self-Hosted (General Space) USB layout
+    $mockPhoenixParts = @(
+        [PSCustomObject]@{ PartitionNumber = 1; DriveLetter = "L"; Size = 7GB; GptType = "{ebd0a0a2-b9e5-4433-87c0-68b6b72699c7}"; MbrType = $null; AccessPaths = @("L:\"); Guid = "{11111111-1111-1111-1111-111111111111}"; MockFileSystem = "NTFS"; MockLabel = "PhoenixPE_SID_260806"; MockProbeRoot = $dirPeNtfs; MockNtDevice = "partition=\Device\HarddiskVolume21" },
+        [PSCustomObject]@{ PartitionNumber = 2; DriveLetter = "P"; Size = 21GB; GptType = "{ebd0a0a2-b9e5-4433-87c0-68b6b72699c7}"; MbrType = $null; AccessPaths = @("P:\"); Guid = "{22222222-2222-2222-2222-222222222222}"; MockFileSystem = "exFAT"; MockLabel = "Driver"; MockProbeRoot = $dirDataExfat; MockNtDevice = "partition=\Device\HarddiskVolume22" },
+        [PSCustomObject]@{ PartitionNumber = 3; DriveLetter = "Q"; Size = 1MB; GptType = "{ebd0a0a2-b9e5-4433-87c0-68b6b72699c7}"; MbrType = $null; AccessPaths = @("Q:\"); Guid = "{33333333-3333-3333-3333-333333333333}"; MockFileSystem = "FAT"; MockLabel = "UEFI_NTFS"; MockProbeRoot = $dirFatEfi; MockNtDevice = "partition=\Device\HarddiskVolume23" }
+    )
+    $mockPhoenixDisk = [PSCustomObject]@{
+        Number = 40; FriendlyName = "USB SanDisk 3.2Gen1"; Size = 30.7GB; IsReadOnly = $false; IsSelfHostUsb = $true; MockPartitions = $mockPhoenixParts
+    }
+    $mockOtherUsb = [PSCustomObject]@{
+        Number = 10; FriendlyName = "Generic Flash Disk"; Size = 16GB; IsReadOnly = $false; IsSelfHostUsb = $false;
+        MockPartitions = @(
+            [PSCustomObject]@{ PartitionNumber = 1; DriveLetter = "K"; Size = 16GB; GptType = "{ebd0a0a2-b9e5-4433-87c0-68b6b72699c7}"; MbrType = $null; AccessPaths = @("K:\"); Guid = "{44444444-4444-4444-4444-444444444444}"; MockFileSystem = "exFAT"; MockLabel = "OfficeData"; MockProbeRoot = $dirDataExfat }
+        )
+    }
+
+    $multiRes = Get-PhysicalUsbInfo @($mockOtherUsb, $mockPhoenixDisk) @()
+    Assert-True $multiRes.AnyEfiReadyUsb "Multi-partition PhoenixPE USB sets AnyEfiReadyUsb=true"
+    Assert-True $multiRes.AnyDirectBootUsb "Multi-partition PhoenixPE USB sets AnyDirectBootUsb=true"
+    Assert-Eq $multiRes.PhysicalUsbList[0].DiskNumber 40 "Self-hosted WinPE USB (IsSelfHostUsb=true) sorted first ahead of lower DiskNumber"
+    Assert-Eq $multiRes.PhysicalUsbList[0].BestBootDevice "partition=Q:" "Dedicated FAT UEFI_NTFS partition (Q:, Score 115) outranks NTFS PE partition (L:, Score 75)"
+    Assert-Eq $multiRes.PhysicalUsbList[0].BestEfiRelPath "\EFI\BOOT\BOOTX64.EFI" "BestEfiRelPath resolved on Q: without mounting"
+    Assert-True ($multiRes.PhysicalUsbList[0].DisplayLabel -match "PhoenixPE_SID_260806") "DisplayLabel appends WinPE volume label for instant recognition"
+    Assert-True (-not $multiRes.PhysicalUsbList[1].IsEfiReady) "Plain exFAT data-only USB stays IsEfiReady=false"
+
+    # 13c. DISM++ / DiskPart / Bootice hidden GPT Recovery ({de94bba4-...}) EFI + Boot Files + User Space (no drive letter on EFI!)
+    $mockDismParts = @(
+        [PSCustomObject]@{ PartitionNumber = 1; DriveLetter = ""; Size = 512MB; GptType = "{de94bba4-06d1-4d40-a16a-bfd50179d6ac}"; MbrType = $null; AccessPaths = @("\\?\Volume{aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee}\"); Guid = "{aaaaaaaa-1111-2222-3333-444444444444}"; MockFileSystem = "FAT32"; MockLabel = "EFI"; MockProbeRoot = $dirFatEfi; MockNtDevice = "partition=\Device\HarddiskVolume31" },
+        [PSCustomObject]@{ PartitionNumber = 2; DriveLetter = ""; Size = 6GB; GptType = "{de94bba4-06d1-4d40-a16a-bfd50179d6ac}"; MbrType = $null; AccessPaths = @("\\?\Volume{bbbbbbbb-bbbb-cccc-dddd-eeeeeeeeeeee}\"); Guid = "{bbbbbbbb-1111-2222-3333-444444444444}"; MockFileSystem = "NTFS"; MockLabel = "WINPE"; MockProbeRoot = $dirPeNtfs; MockNtDevice = "partition=\Device\HarddiskVolume32" },
+        [PSCustomObject]@{ PartitionNumber = 3; DriveLetter = "M"; Size = 50GB; GptType = "{ebd0a0a2-b9e5-4433-87c0-68b6b72699c7}"; MbrType = $null; AccessPaths = @("M:\"); Guid = "{cccccccc-1111-2222-3333-444444444444}"; MockFileSystem = "NTFS"; MockLabel = "ToolsSpace"; MockProbeRoot = $dirDataExfat; MockNtDevice = "partition=\Device\HarddiskVolume33" }
+    )
+    $mockDismDisk = [PSCustomObject]@{ Number = 50; FriendlyName = "Samsung T7 Shield"; Size = 58GB; IsReadOnly = $false; IsSelfHostUsb = $true; MockPartitions = $mockDismParts }
+    $dismRes = Get-PhysicalUsbInfo @($mockDismDisk) @()
+    Assert-True $dismRes.PhysicalUsbList[0].IsEfiReady "GPT Recovery-hidden ({de94bba4-...}) EFI+WinPE partitions are NOT skipped"
+    Assert-True $dismRes.PhysicalUsbList[0].CanDirectEfiBoot "Unmounted hidden EFI resolved via NT Volume device supports Direct UEFI Boot"
+    Assert-Eq $dismRes.PhysicalUsbList[0].BestBootDevice "partition=\Device\HarddiskVolume31" "Hidden EFI partition mapped directly to NT HarddiskVolume device"
+
+    # 13d. DISM++ / bcdboot NVRAM entry named 'Windows Boot Manager' on USB partition MUST match Tier 1 while internal OS Boot Manager stays excluded
+    $dismNvramEntries = @(
+        [PSCustomObject]@{ Identifier = "{bootmgr}"; Description = "Windows Boot Manager"; Device = "partition=\Device\HarddiskVolume1"; Path = "\EFI\Microsoft\Boot\bootmgfw.efi" },
+        [PSCustomObject]@{ Identifier = "{99999999-aaaa-bbbb-cccc-000000000001}"; Description = "Windows Boot Manager"; Device = "partition=\Device\HarddiskVolume1"; Path = "\EFI\Microsoft\Boot\bootmgfw.efi" },
+        [PSCustomObject]@{ Identifier = "{99999999-aaaa-bbbb-cccc-000000000002}"; Description = "Windows Boot Manager"; Device = "partition=\Device\HarddiskVolume31"; Path = "\EFI\Microsoft\Boot\bootmgfw.efi" }
+    )
+    $dismMatched = @(Find-MatchedUsbNvramEntries $dismNvramEntries @("partition=\Device\HarddiskVolume1", "partition=C:") $dismRes.UsbDrivePatterns $dismRes.UsbStrictModelPatterns $dismRes.UsbPartPatterns $true)
+    Assert-Eq $dismMatched.Count 1 "DISM++/bcdboot 'Windows Boot Manager' on USB partition matched (internal OS Boot Manager excluded)"
+    Assert-Eq $dismMatched[0].Identifier "{99999999-aaaa-bbbb-cccc-000000000002}" "Exact USB DISM++ NVRAM GUID selected"
+
+    # 13e. Get-PreSidGuidance recommends direct USB_REBOOT (Level=OK) when AnyDirectBootUsb=true even with 0 NVRAM matches
+    $directDiagMock = [PSCustomObject]@{
+        BootMode = [PSCustomObject]@{ Mode = "UEFI"; IsUefi = $true; Confidence = "High" }
+        IsConfirmedBlocked = $false; SecureBootState = "Off"; FastBootWarn = $false; HasSignalConflict = $false
+    }
+    $okEfiRepMock = [PSCustomObject]@{ HasBlockingRisk = $false; SplitBoot = $false; Items = @(); ConflictItems = @(); ActionableConflictItems = @() }
+    $directGuid = Get-PreSidGuidance ([PSCustomObject]@{ Vendor = "Standard" }) $okEfiRepMock $directDiagMock $multiRes @() $false
+    Assert-Eq $directGuid.Level "OK" "Hot-plugged Direct-EFI USB yields Level=OK guidance"
+    Assert-Eq $directGuid.RecommendedAction "USB_REBOOT" "Hot-plugged Direct-EFI USB recommends direct USB_REBOOT instead of ADV_BOOT detour"
+
+    # ==============================================================================
+    # 14. v2.4.1 Asan Hospital IT Asset DB Full Fleet & Deep BIOS/USB Quirks Tests
+    # ==============================================================================
+    Write-Host "`n--- [14] v2.4.1 Hospital Asset DB Fleet & Deep BIOS/USB Quirks Tests ---" -ForegroundColor Yellow
+
+    # 14a. Reused H3 asset code disambiguation by acquisition year & CPU (2014 Compaq 6300 vs 2024 Elite Tower G9)
+    $profH3Old = Resolve-HospitalModelProfile "HP" "HP" "Desktop PC" "Intel(R) Core(TM) i5-3470 CPU" "C140007H3"
+    Assert-Eq $profH3Old.GenFamily "HP_PRODESK_G1_G5" "2014 C140007H3 (i5-3470) mapped to legacy HP_PRODESK_G1_G5"
+    $profH3New = Resolve-HospitalModelProfile "HP" "HP" "Desktop PC" "13th Gen Intel(R) Core(TM) i5-13500" "C240001H3"
+    Assert-Eq $profH3New.GenFamily "HP_G8_G9" "2024 C240001H3 (i5-13500) mapped to modern HP_G8_G9"
+    Assert-Eq $profH3New.ModelName "HP Elite Tower 800 G9" "2024 C240001H3 generic Desktop PC resolved to HP Elite Tower 800 G9"
+
+    # 14b. Mixed/re-tagged H7 & custom H0 codes never override non-HP SMBIOS vendor; HD, DP, NL mapped accurately
+    $profH7Mixed = Resolve-HospitalModelProfile "Samsung" "Samsung" "DB400T8A" "Intel(R) Core(TM) i5-8500" "C260011H7"
+    Assert-Eq $profH7Mixed.EffectiveVendor "Samsung" "Re-tagged C260011H7 on Samsung DB400T8A preserves Samsung vendor"
+    $profH7Std = Resolve-HospitalModelProfile "Standard" "ASUS" "PRIME Z390-P" "Intel(R) Core(TM) i7-9700" "C260013H7"
+    Assert-Eq $profH7Std.EffectiveVendor "ASUS" "Re-tagged C260013H7 on ASUS board never forces HP vendor"
+    $profHD = Resolve-HospitalModelProfile "HP" "HP" "Desktop PC" "Intel(R) Core(TM) i5-6500T" "C161437HD"
+    Assert-Eq $profHD.ModelName "HP ProDesk 600 G2 DM" "C161437HD mapped to HP ProDesk 600 G2 DM"
+    $profDP = Resolve-HospitalModelProfile "Dell" "Dell" "Desktop PC" "13th Gen Intel(R) Core(TM) i7-13700" "C230056DP"
+    Assert-Eq $profDP.GenFamily "DELL_MODERN" "C230056DP Dell Precision mapped to DELL_MODERN"
+    $profNL = Resolve-HospitalModelProfile "Standard" "Standard" "15Z90P" "11th Gen Intel(R) Core(TM) i5-1135G7" "C210003NL"
+    Assert-Eq $profNL.EffectiveVendor "LG" "C210003NL mapped to LG"
+
+    # 14c. HP ProDesk 600 G1/G2 (H4/HS/H6) standalone 'Legacy Support = *Enable' overrides grayed-out 'Secure Boot = *Enable'
+    $hpG1G2Mock = @(
+        [PSCustomObject]@{ Name = "Removable Media Boot"; CurrentValue = ""; Value = "Disable,*Enable" },
+        [PSCustomObject]@{ Name = "Legacy Support"; CurrentValue = ""; Value = "*Enable,Disable" },
+        [PSCustomObject]@{ Name = "Secure Boot"; CurrentValue = ""; Value = "*Enable,Disable" },
+        [PSCustomObject]@{ Name = "Front USB Ports"; CurrentValue = ""; Value = "*Disable,Enable" }
+    )
+    $hpG1G2Res = Resolve-HpBiosDiagnostics $hpG1G2Mock
+    Assert-Eq $hpG1G2Res.UsbState "Enabled" "HP G1/G2 Removable Media Boot Enable parsed"
+    Assert-Eq $hpG1G2Res.SecureBootWmi "Off" "HP G1/G2 standalone Legacy Support=Enable overrides grayed-out Secure Boot=Enable"
+    Assert-Eq $hpG1G2Res.PortWarn $false "HP partial Front USB Ports=Disable does NOT trigger global PortWarn lockout"
+
+    # 14d. Connected physical USB ($physicalUsbCount > 0) NEVER triggers PortBlocked lockout even if global PortWarn=true
+    $verdConnUsb = Resolve-BiosCrossCheckVerdict "HP" "Enabled" "USB Storage Boot=Checked" $false $true "USB Ports=Disable" $false 1 0
+    Assert-Eq $verdConnUsb.UsbBootState "Enabled" "Physically connected USB proves active port and prevents false PortBlocked lockout"
+    Assert-True (-not $verdConnUsb.IsConfirmedBlocked) "IsConfirmedBlocked stays false when physical USB is online"
+
+    # 14e. Unprobed Hidden FAT32/GPT-ESP Partition (Score 90) outranks mounted NTFS PE Partition (Score 75) for HP/Dell UEFI compatibility!
+    $mockHpSafeParts = @(
+        [PSCustomObject]@{ PartitionNumber = 1; DriveLetter = ""; Size = 300MB; GptType = "{c12a7328-f81f-11d2-ba4b-00a0c93ec93b}"; MbrType = $null; AccessPaths = @(); Guid = "{aaaa0001-0000-0000-0000-000000000001}"; MockFileSystem = "FAT32"; MockLabel = "EFI"; MockProbeRoot = ""; MockNtDevice = "" },
+        [PSCustomObject]@{ PartitionNumber = 2; DriveLetter = "L"; Size = 7GB; GptType = "{ebd0a0a2-b9e5-4433-87c0-68b6b72699c7}"; MbrType = $null; AccessPaths = @("L:\"); Guid = "{aaaa0002-0000-0000-0000-000000000002}"; MockFileSystem = "NTFS"; MockLabel = "PhoenixPE"; MockProbeRoot = $dirPeNtfs; MockNtDevice = "partition=\Device\HarddiskVolume42" },
+        [PSCustomObject]@{ PartitionNumber = 3; DriveLetter = "P"; Size = 22GB; GptType = "{ebd0a0a2-b9e5-4433-87c0-68b6b72699c7}"; MbrType = $null; AccessPaths = @("P:\"); Guid = "{aaaa0003-0000-0000-0000-000000000003}"; MockFileSystem = "exFAT"; MockLabel = "GeneralSpace"; MockProbeRoot = $dirDataExfat; MockNtDevice = "partition=\Device\HarddiskVolume43" }
+    )
+    $mockHpSafeDisk = [PSCustomObject]@{ Number = 60; FriendlyName = "SanDisk Extreme"; Size = 30GB; IsReadOnly = $false; IsSelfHostUsb = $true; MockPartitions = $mockHpSafeParts }
+    $hpSafeRes = Get-PhysicalUsbInfo @($mockHpSafeDisk) @()
+    Assert-Eq $hpSafeRes.PhysicalUsbList[0].BestBootPartNum 1 "Hidden FAT32 GPT-EFI Partition 1 (Score 90) outranks mounted NTFS Partition 2 (Score 75)"
+    Assert-Eq $hpSafeRes.PhysicalUsbList[0].FallbackBootDevice "partition=L:" "Mounted NTFS Partition 2 preserved as FallbackBootDevice"
+
+    # 14f. 2-level EFI scan skips fbx64.efi / MokManager.efi / mmx64.efi and picks real bootloader; brand+series bigram & OEM recovery/floppy filtering
+    $dirShimEfi = Join-Path $peMockRoot "Part_ShimLoader"
+    [void](New-Item -ItemType Directory -Path (Join-Path $dirShimEfi "EFI\CustomBoot") -Force)
+    [System.IO.File]::WriteAllText((Join-Path $dirShimEfi "EFI\CustomBoot\fbx64.efi"), "MZ")
+    [System.IO.File]::WriteAllText((Join-Path $dirShimEfi "EFI\CustomBoot\MokManager.efi"), "MZ")
+    [System.IO.File]::WriteAllText((Join-Path $dirShimEfi "EFI\CustomBoot\mmx64.efi"), "MZ")
+    [System.IO.File]::WriteAllText((Join-Path $dirShimEfi "EFI\CustomBoot\grubx64.efi"), "MZ")
+    Assert-Eq (Find-BestEfiBinaryOnRoot $dirShimEfi) "\EFI\CustomBoot\grubx64.efi" "Find-BestEfiBinaryOnRoot skips fbx64/MokManager/mmx64 and selects grubx64.efi"
+
+    $t7Disk = [PSCustomObject]@{ Number = 61; FriendlyName = "Samsung PSSD T7"; Size = 500GB; IsReadOnly = $false; MockPartitions = @() }
+    $intSamDisk = [PSCustomObject]@{ Number = 0; FriendlyName = "Samsung SSD 860 EVO 500GB"; Size = 500GB; IsReadOnly = $false }
+    $t7Info = Get-PhysicalUsbInfo @($t7Disk) @($intSamDisk)
+    $trickyBcd = @(
+        [PSCustomObject]@{ Identifier = "{b1111111-1111-1111-1111-111111111111}"; Description = "USB Floppy/CD"; Device = ""; Path = "" },
+        [PSCustomObject]@{ Identifier = "{b2222222-2222-2222-2222-222222222222}"; Description = "Samsung Recovery"; Device = ""; Path = "\EFI\BOOT\BOOTX64.EFI" },
+        [PSCustomObject]@{ Identifier = "{b3333333-3333-3333-3333-333333333333}"; Description = "UEFI: Samsung T7"; Device = ""; Path = "\EFI\BOOT\BOOTX64.EFI" }
+    )
+    $t7Match = @(Find-MatchedUsbNvramEntries $trickyBcd @("partition=C:") @() $t7Info.UsbStrictModelPatterns @() $true @("Samsung\ SSD\ 860\ EVO\ 500GB", "860"))
+    Assert-Eq $t7Match.Count 1 "Brand+series bigram matches 'UEFI: Samsung T7' while excluding HP 'USB Floppy/CD' and 'Samsung Recovery'"
+    Assert-Eq $t7Match[0].Identifier "{b3333333-3333-3333-3333-333333333333}" "Exact Samsung T7 NVRAM GUID selected without colliding with internal Samsung 500GB SSD"
+    Assert-True $t7Match[0].IsExact "Samsung T7 matched at Tier 2 (IsExact=true)"
+} finally {
+    if (Test-Path -LiteralPath $peMockRoot) {
+        Remove-Item -LiteralPath $peMockRoot -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
 
 Write-Host "`n==================================================================" -ForegroundColor Cyan
 if ($script:Failed -eq 0) {

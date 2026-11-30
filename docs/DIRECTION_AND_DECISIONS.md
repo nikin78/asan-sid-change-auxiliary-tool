@@ -1,7 +1,7 @@
 # 방향 전환 및 결정 사항 기록 (SID 변경 사전·사후 보조 툴)
 
-> 기록일: 2026-11-25 (최근 갱신: 2026-11-27)
-> 상태: **`v2.3.0` 완료 — 현장 기종 인벤토리(`S4/S5/S8/S9`, `H0/H1/H2/H3/H4/HS/H6/H8`, `D1/D8`) 반영, UASP 외장 NVMe/SSD·숨김 EFI 커널 볼륨 매핑, HP G8/G9 체크박스·한글 BIOS·4중 신호 Secure Boot 교차 검증 개선 및 178개 자동/레이아웃 테스트 통과.**
+> 기록일: 2026-11-25 (최근 갱신: 2026-11-29)
+> 상태: **`v2.4.1` 완료 — 병원 전체 자산 DB(`S3~S9`, `H0~H9/HD/HB/HC/HE`, `D1/D8/DP`, 재사용 `C24xxxxH3`, 혼합 `H7`) 정밀 식별, HP G1/G2 단독 `Legacy Support` 및 부분 포트 오탐 제거, 다중 파티션 WinPE USB 숨김 `FAT32/ESP` 최우선 선택 및 Hot-Plug 1회성 직접 EFI 부팅(`Invoke-DirectUsbEfiBootSetup`) 완료.**
 > 인수인계서: [HANDOVER.md](../HANDOVER.md) | 변경 이력: [CHANGELOG.md](../CHANGELOG.md)
 
 ---
