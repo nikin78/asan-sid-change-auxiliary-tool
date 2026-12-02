@@ -1,10 +1,9 @@
 # [인수인계서] SID 변경 사전·사후 보조 툴 (`SID_Change_Aux_Tool.bat`)
 
 > [!IMPORTANT]
-> **현재 버전: `v2.4.1` (2026-11-29 작업 기준 — 병원 전체 PC 자산 DB 전수 대조·기종별 BIOS/USB 오탐 제거, 다중 파티션 `PhoenixPE`/`DISM++` 인식 및 1회성 직접 EFI 부팅 완료):**
-> 기존 `USB_Reboot.bat`을 **WinPE 기반 SID 변경 작업의 사전·사후 보조 툴(`SID_Change_Aux_Tool.bat`)**로 확장하고, **병원 전체 자산 DB(`S3~S9/NS`, `H0~H9/HD/HB/HC/HE/NH`, `D1/D8/DP`, `L6/L7/NL`, 재사용 `C24xxxxH3`, 혼합 `H7`) 정밀 식별, HP G1/G2 단독 `Legacy Support` 오탐 제거·부분 포트 잠금 오탐 제거·Intel VMD(`RAID On`) 내장 디스크 보호, 다중 파티션 USB 숨김 `FAT32/ESP` 최우선 선택 및 Hot-Plug 1회성 EFI 직접 부팅(`Invoke-DirectUsbEfiBootSetup`), 224개 자동/레이아웃 테스트 및 `PSScriptAnalyzer` 0건**까지 완료했습니다.
-> 사용자 안내서는 [README.md](README.md), 변경 이력은 [CHANGELOG.md](CHANGELOG.md), 상세 의사결정 배경은 [docs/DIRECTION_AND_DECISIONS.md](docs/DIRECTION_AND_DECISIONS.md)를 참고하세요.
-> **다음에 해야 할 일:** 개선된 `v2.4.1` 빌드로 **5단계 실장비 재검증(다중 파티션 PhoenixPE/DISM++ USB, Samsung `S8/S9`, HP `H1/H2/H4/H6/H8`, Dell `D1/D8`, 공유 프린터)** 후 최종 확정.
+> **현재 버전: `v2.5.0` (2026-12-02).** OneClick v1.2.0 엔진을 번들하고 Ventoy UEFI 직접 부팅 경로를 통합했습니다.
+> 사용자 안내서는 [README.md](README.md), 변경 이력은 [CHANGELOG.md](CHANGELOG.md), 설계는 [docs/DIRECTION_AND_DECISIONS.md](docs/DIRECTION_AND_DECISIONS.md)를 참고하세요.
+> **실장비 검증:** [5단계 체크리스트](#남은-작업--5단계-실장비-검증-체크리스트)를 참고하세요.
 
 ---
 

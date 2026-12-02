@@ -25,9 +25,9 @@ exit /b
 try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch {}
 
 $ErrorActionPreference = "Continue"
-$script:ToolVersion = "2.4.1"
+$script:ToolVersion = "2.5.0"
 $script:BuildDate = "2026-12-02"
-$script:BuildCommit = "677037e"
+$script:BuildCommit = "bc9a703"
 $script:OneClickEngineVersion = "1.2.0"
 # The bundled engine supplies U, Invoke-NativeOem, and Parse-BcdFirmwareLines.
 # Pass SID launcher staging state to the engine's SELF_PATH resolver.
