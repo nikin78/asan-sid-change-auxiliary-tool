@@ -35,13 +35,44 @@ function Assert-Eq($actual, $expected, [string]$msg) {
     }
 }
 
-# Load actual built .bat exactly like runtime wrapper does
+# Load the SID modules and the pinned engine together, as the standalone BAT does.
+$engineDir = Join-Path $repoRoot "vendor\oneclick-usb-booting-helper"
+$manifest = Get-Content -LiteralPath (Join-Path $engineDir "engine-manifest.json") -Raw -Encoding ASCII | ConvertFrom-Json
 $env:SID_TOOL_TEST_MODE = "1"
 try {
-    $code = [System.IO.File]::ReadAllText($batPath)
+    $code = [System.IO.File]::ReadAllText($batPath, [Text.Encoding]::ASCII)
+    foreach ($module in $manifest.modules) {
+        $source = [IO.File]::ReadAllText((Join-Path $engineDir $module), [Text.Encoding]::ASCII).TrimEnd([char[]]"`r`n")
+        Assert-True ($code.Contains($source)) "Built deliverable bundles the pinned $module"
+    }
     Invoke-Expression $code
 } finally {
     Remove-Item Env:SID_TOOL_TEST_MODE -ErrorAction SilentlyContinue
+    $ErrorActionPreference = "Stop"
+}
+
+Assert-Eq $script:OneClickEngineVersion $manifest.engineVersion "Embedded OneClick version matches the submodule manifest"
+
+# The GUI smoke test may encounter a hidden partition on the development PC.
+# Keep inspection read-only and fail the test if a mutating native command escapes a mock.
+function Invoke-WithEspMount([int]$diskNum, [int]$partNum, [string]$existingLetter, [scriptblock]$action) {
+    return "MOUNT_FAIL"
+}
+
+Set-Item Function:\Invoke-TestNativeOem (Get-Command Invoke-NativeOem).ScriptBlock
+function Invoke-NativeOem([string]$fileName, [string]$arguments = "", [string]$stdinText = $null, [int]$timeoutMs = 30000, [Text.Encoding]$stdoutEncoding = $null) {
+    switch ([IO.Path]::GetFileNameWithoutExtension($fileName)) {
+        { $_ -in @("shutdown", "bcdboot", "wpeutil") } { throw "Unexpected $fileName in a read-only test" }
+        "bcdedit" {
+            if ($arguments -notmatch '^/(?:enum(?:\s+\S+)?|\?)$') { throw "Unexpected BCDEdit arguments: $arguments" }
+        }
+        "diskpart" {
+            if ($arguments -or @($stdinText -split '\r?\n' | Where-Object {
+                $_ -and $_ -notmatch '^(exit|list (disk|volume|partition)|detail (disk|partition)|select (disk|partition) \d+)$'
+            }).Count -gt 0) { throw "Unexpected DiskPart command in a read-only test" }
+        }
+    }
+    Invoke-TestNativeOem $fileName $arguments $stdinText $timeoutMs $stdoutEncoding
 }
 
 Write-Host "`n=== 1. U() Decoder & Path Safety ===" -ForegroundColor Cyan
@@ -351,7 +382,7 @@ $sameBrandEntries = @(
     @{ Identifier = "{aaaa1111-1111-1111-1111-111111111111}"; Description = "UEFI OS (Samsung SSD 980 PRO)"; Device = "partition=\Device\HarddiskVolume1"; Path = "" },
     @{ Identifier = "{bbbb2222-2222-2222-2222-222222222222}"; Description = "UEFI: Samsung Flash Drive BAR Plus"; Device = ""; Path = "" }
 )
-$fakeUsbDisk = @([PSCustomObject]@{ Number = 99; FriendlyName = "Samsung BAR Plus"; Size = 64GB; IsReadOnly = $true })
+$fakeUsbDisk = @([PSCustomObject]@{ Number = 99; FriendlyName = "Samsung BAR Plus"; Size = 64GB; IsReadOnly = $true; MockPartitions = @() })
 $fakeIntDisk = @([PSCustomObject]@{ Number = 0; FriendlyName = "Samsung SSD 980 PRO"; Size = 500GB; IsReadOnly = $false })
 $fakeUsbInfo = Get-PhysicalUsbInfo $fakeUsbDisk $fakeIntDisk
 Assert-True ($fakeUsbInfo.UsbStrictModelPatterns -notcontains "Samsung") "Shared brand token 'Samsung' excluded from USB single-word patterns"
@@ -430,19 +461,19 @@ Assert-True ($wrapperLines -match '-STA') "Wrapper launches PowerShell in STA mo
 
 Write-Host "`n=== 9. Multi-Signal BIOS Cross-Verification Tests ===" -ForegroundColor Cyan
 # 9a. 3-Signal Secure Boot Cross-Check
-$sbAgreeOff = Resolve-SecureBootCrossCheck "Off" "Off" "Off"
+$sbAgreeOff = Resolve-SidSecureBootCrossCheck "Off" "Off" "Off"
 Assert-Eq $sbAgreeOff.State "Off" "SecureBoot 3x Off => Off"
 Assert-Eq $sbAgreeOff.Confidence "CrossConfirmed" "SecureBoot 3x Off => CrossConfirmed"
 
-$sbApiFailRegOn = Resolve-SecureBootCrossCheck "Unavailable" "On" "Unavailable"
+$sbApiFailRegOn = Resolve-SidSecureBootCrossCheck "Unavailable" "On" "Unavailable"
 Assert-Eq $sbApiFailRegOn.State "On" "SecureBoot API fail + Registry On => On (never silent false-negative!)"
 Assert-Eq $sbApiFailRegOn.IsOnOrRisk $true "SecureBoot API fail + Registry On flags IsOnOrRisk=True"
 
-$sbConflict = Resolve-SecureBootCrossCheck "Off" "Off" "On"
+$sbConflict = Resolve-SidSecureBootCrossCheck "Off" "Off" "On"
 Assert-Eq $sbConflict.State "Conflict" "SecureBoot API/Reg Off vs WMI On => Conflict"
 Assert-Eq $sbConflict.IsOnOrRisk $true "SecureBoot Conflict treated conservatively as Risk"
 
-$sbAllUnk = Resolve-SecureBootCrossCheck "Unavailable" "Unavailable" "Unavailable"
+$sbAllUnk = Resolve-SidSecureBootCrossCheck "Unavailable" "Unavailable" "Unavailable"
 Assert-Eq $sbAllUnk.State "Unknown" "SecureBoot all unavailable => Unknown (never silent Off)"
 
 # 9b. HP WMI Primary vs Legacy/Port separation (eliminates Legacy USB Boot=Disable false positive!)
@@ -470,18 +501,18 @@ Assert-Eq $dellRes.FastBootWarn $true "Dell Fastboot=Minimal flagged"
 Assert-Eq $dellRes.SecureBootWmi "Off" "Dell SecureBoot resolved to Off"
 
 # 9d. Cross-Check Verdict: WMI=Disabled vs NVRAM=Found => Conflict (not blind false-positive!)
-$vConf = Resolve-BiosCrossCheckVerdict "HP" "Disabled" "HP WMI: USB=Disabled" $false $false "" $true 1 1
+$vConf = Resolve-BiosCrossCheckVerdict "HP" "Disabled" "HP WMI: USB=Disabled" $false "" $true 1 1
 Assert-Eq $vConf.UsbBootState "Conflict" "WMI Disabled vs NVRAM USB match triggers Conflict instead of blind block"
 Assert-Eq $vConf.HasSignalConflict $true "HasSignalConflict flagged true"
 Assert-Eq $vConf.IsConfirmedBlocked $false "Conflict does not blindly hard-block USB boot"
 
 # 9e. Rule #5 check: Samsung AMI never assumes ON even when NVRAM USB observed
-$vSam = Resolve-BiosCrossCheckVerdict "Samsung" "Unknown" "" $false $false "" $true 1 1
+$vSam = Resolve-BiosCrossCheckVerdict "Samsung" "Unknown" "" $false "" $true 1 1
 Assert-Eq $vSam.UsbBootState "UnverifiableAMI" "Samsung AMI stays UnverifiableAMI (Rule #5 preserved)"
 Assert-Eq $vSam.UsbBootConfidence "NvramObserved" "Samsung AMI with NVRAM USB marks NvramObserved"
 
 # 9f. Port blocked check
-$vPort = Resolve-BiosCrossCheckVerdict "HP" "Enabled" "HP WMI: USB Storage Boot=Enable" $false $true "HP WMI: External USB=Disable" $false 0 0
+$vPort = Resolve-BiosCrossCheckVerdict "HP" "Enabled" "HP WMI: USB Storage Boot=Enable" $true "HP WMI: External USB=Disable" $false 0 0
 Assert-Eq $vPort.UsbBootState "PortBlocked" "Enabled USB Boot + Disabled USB Port flagged PortBlocked"
 Assert-Eq $vPort.IsConfirmedBlocked $true "PortBlocked triggers BIOS guidance"
 
@@ -587,6 +618,8 @@ if ($guiAvail) {
         Assert-True ($guiBundle.PrinterGrid.Rows.Count -ge 1) "Post-SID PrinterGrid populated ($($guiBundle.PrinterGrid.Rows.Count) row(s))"
         $repTxt = Format-BiosCrossCheckReport $liveSys $guiBundle.State.Step2Snap.BiosDiag $guiBundle.State.Step2Snap.UsbInfo $guiBundle.State.Step2Snap.MatchedEntries
         Assert-True ($repTxt.Length -gt 200) "BIOS Cross-Check detailed report generated ($($repTxt.Length) chars)"
+        $bundleText = Build-FullDiagnosticBundleText $liveSys $guiBundle.State.Step2Snap $null ""
+        Assert-True ($bundleText.Contains("OneClick Engine v" + $manifest.engineVersion)) "Exported diagnostic report includes the OneClick version"
 
         # Automated Layout Audit across 1040x720 and 960x640 (+ expanded log + critical banner)
         $guiBundle.Form.Opacity = 0
@@ -684,6 +717,7 @@ Write-Host "`n=== 12. Hospital Fleet Models, UASP Enclosures, Hidden ESP & HP G8
 $profS8 = Resolve-HospitalModelProfile "Samsung" "Samsung" "Desktop PC" "Intel(R) Core(TM) i5-8500 CPU @ 3.00GHz" "C191329S8"
 Assert-Eq $profS8.AssetCode "S8" "Hospital asset code S8 extracted from C191329S8"
 Assert-Eq $profS8.GenFamily "SAMSUNG_DB400T" "S8 mapped to SAMSUNG_DB400T family"
+$null = Add-SidSystemDisplayProperties $profS8
 Assert-True ($profS8.ModelName -match "DB400T8A") "Generic Samsung S8 resolved to DB400T8A model name"
 
 $profH2 = Resolve-HospitalModelProfile "HP" "HP" "HP Elite Tower 800 G9 Desktop PC" "13th Gen Intel(R) Core(TM) i5-13500" "C250092H2"
@@ -701,9 +735,9 @@ Assert-Eq $profD8.GenFamily "DELL_MODERN" "D8 mapped to DELL_MODERN family"
 
 # 12b. UASP External NVMe/SATA enclosures ('HSEN 10G-NVME', 'JMicron Generic SATA', 'Realtek RTL9210B-CG') NOT falsely dropped by NVMe/SATA filter!
 $uaspDisks = @(
-    [PSCustomObject]@{ Number = 91; FriendlyName = "HSEN 10G-NVME SCSI Disk Device"; Size = 512GB; IsReadOnly = $false; PnpTokens = @("HSEN", "10G-NVME") },
-    [PSCustomObject]@{ Number = 92; FriendlyName = "JMicron Generic SATA SCSI Disk Device"; Size = 256GB; IsReadOnly = $false; PnpTokens = @("JMicron", "Generic SATA") },
-    [PSCustomObject]@{ Number = 93; FriendlyName = "Realtek RTL9210B-CG SCSI Disk Device"; Size = 512GB; IsReadOnly = $false; PnpTokens = @("Realtek", "RTL9210B-CG") }
+    [PSCustomObject]@{ Number = 91; FriendlyName = "HSEN 10G-NVME SCSI Disk Device"; Size = 512GB; IsReadOnly = $false; PnpTokens = @("HSEN", "10G-NVME"); MockPartitions = @() },
+    [PSCustomObject]@{ Number = 92; FriendlyName = "JMicron Generic SATA SCSI Disk Device"; Size = 256GB; IsReadOnly = $false; PnpTokens = @("JMicron", "Generic SATA"); MockPartitions = @() },
+    [PSCustomObject]@{ Number = 93; FriendlyName = "Realtek RTL9210B-CG SCSI Disk Device"; Size = 512GB; IsReadOnly = $false; PnpTokens = @("Realtek", "RTL9210B-CG"); MockPartitions = @() }
 )
 $intDiskH2 = @(
     [PSCustomObject]@{ Number = 0; FriendlyName = "ST1000DM014-2UB10D"; Size = 1000GB; IsReadOnly = $false },
@@ -771,14 +805,23 @@ $dellD8Res = Resolve-DellBiosDiagnostics $dellD8Mock
 Assert-Eq $dellD8Res.UsbState "Enabled" "Dell AttributeValue='EnableUsbBoot' parsed as Enabled"
 Assert-Eq $dellD8Res.SecureBootWmi "Off" "Dell SecBoot='Disabled' parsed as Off"
 
-$sb4Sig = Resolve-SecureBootCrossCheck "Unavailable" "Off" "Unavailable" "Off" $false
-Assert-Eq $sb4Sig.State "Off" "4-signal SecureBoot (Reg Off + DeviceGuard Off) => Off"
-Assert-Eq $sb4Sig.Confidence "CrossConfirmed" "Reg + DeviceGuard gives CrossConfirmed even when Confirm-SecureBootUEFI is unavailable"
+& {
+    function Get-CimInstance { [PSCustomObject]@{ AvailableSecurityProperties = @(1, 2) } }
+    $bios = [PSCustomObject]@{
+        BootMode = [PSCustomObject]@{ Mode = "UEFI"; IsUefi = $true }
+        SecureBoot = $false; SecureBootState = "Off"; SecureBootConfidence = "SingleSource"; HasSignalConflict = $false
+        Evidence = @("SecureBoot: Confirm-SecureBootUEFI = Unavailable", "SecureBoot: Registry UEFISecureBootEnabled = Off", "Dell SecureBoot: SecBoot = Disabled")
+    }
+    Add-SidBiosDiagnosticSignals $bios ([PSCustomObject]@{ Vendor = "Dell" })
+    Assert-Eq $bios.SecureBootState "Off" "DeviceGuard availability does not override the observed Secure Boot state"
+    Assert-Eq $bios.SecureBootConfidence "CrossConfirmed" "Registry and Dell WMI confirm Secure Boot Off with the UEFI API unavailable"
+    Assert-True ($bios.SecureBootSignals -contains "Win32_DeviceGuard Secure Boot available = True") "Secure Boot diagnostic report retains the DeviceGuard availability signal"
+}
 
-$sbLegacy = Resolve-SecureBootCrossCheck "Unavailable" "Unavailable" "Unavailable" "Unavailable" $true
+$sbLegacy = Resolve-SidSecureBootCrossCheck "Unavailable" "Unavailable" "Unavailable" $true
 Assert-Eq $sbLegacy.State "Off" "Legacy MBR mode resolves SecureBoot as Off (LegacyNotSupported)"
 
-$vSamNoMatch = Resolve-BiosCrossCheckVerdict "Samsung" "Unknown" "" $false $false "" $false 1 0
+$vSamNoMatch = Resolve-BiosCrossCheckVerdict "Samsung" "Unknown" "" $false "" $false 1 0
 Assert-Eq $vSamNoMatch.UsbBootState "SuspectedDisabled" "Samsung with physical USB plugged in & 0 NVRAM matches flags SuspectedDisabled"
 
 # 12g. v2.3.1 Recursive Review Regressions (H0 profile, ghost 'unknown' NVRAM, USB NIC exclusion, token boundaries, Rule #5 HP BootOrder, masking)
@@ -949,7 +992,7 @@ try {
     Assert-Eq $hpG1G2Res.PortWarn $false "HP partial Front USB Ports=Disable does NOT trigger global PortWarn lockout"
 
     # 14d. Connected physical USB ($physicalUsbCount > 0) NEVER triggers PortBlocked lockout even if global PortWarn=true
-    $verdConnUsb = Resolve-BiosCrossCheckVerdict "HP" "Enabled" "USB Storage Boot=Checked" $false $true "USB Ports=Disable" $false 1 0
+    $verdConnUsb = Resolve-BiosCrossCheckVerdict "HP" "Enabled" "USB Storage Boot=Checked" $true "USB Ports=Disable" $false 1 0
     Assert-Eq $verdConnUsb.UsbBootState "Enabled" "Physically connected USB proves active port and prevents false PortBlocked lockout"
     Assert-True (-not $verdConnUsb.IsConfirmedBlocked) "IsConfirmedBlocked stays false when physical USB is online"
 
@@ -985,6 +1028,123 @@ try {
     Assert-Eq $t7Match.Count 1 "Brand+series bigram matches 'UEFI: Samsung T7' while excluding HP 'USB Floppy/CD' and 'Samsung Recovery'"
     Assert-Eq $t7Match[0].Identifier "{b3333333-3333-3333-3333-333333333333}" "Exact Samsung T7 NVRAM GUID selected without colliding with internal Samsung 500GB SSD"
     Assert-True $t7Match[0].IsExact "Samsung T7 matched at Tier 2 (IsExact=true)"
+
+    # 15. OneClick profiles and the SID BootNext adapter use only fixture media and mocked registration.
+    Write-Host "`n--- [15] SID and OneClick Engine Integration ---" -ForegroundColor Yellow
+    $ventoyData = Join-Path $peMockRoot "VentoyData"
+    $ventoyEsp = Join-Path $peMockRoot "VentoyEsp"
+    [void](New-Item -ItemType Directory -Path "$ventoyData\ventoy", "$ventoyEsp\EFI\BOOT")
+    [IO.File]::WriteAllText("$ventoyData\ventoy\ventoy.json", "{}")
+    [IO.File]::WriteAllText("$ventoyEsp\EFI\BOOT\BOOTX64.EFI", "MZ")
+
+    $ventoyDisk = [PSCustomObject]@{
+        Number = 97; FriendlyName = "Ventoy USB"; Size = 32GB; PartitionStyle = "MBR"; WasPresentAtOsBoot = $true
+        MockPartitions = @(
+            [PSCustomObject]@{ PartitionNumber = 1; DriveLetter = "V"; Size = 28GB; Offset = 1MB; MbrType = 7; MockFileSystem = "exFAT"; MockLabel = "Ventoy"; MockProbeRoot = $ventoyData },
+            [PSCustomObject]@{ PartitionNumber = 2; DriveLetter = ""; Size = 32MB; Offset = 28GB; MbrType = 239; DiskSignature = [uint32]305419896; MockFileSystem = "FAT16"; MockLabel = "VTOYEFI"; MockNtDevice = "partition=\Device\HarddiskVolume97"; MockProbeRoot = $ventoyEsp }
+        )
+    }
+    $winPeDisk = [PSCustomObject]@{
+        Number = 98; FriendlyName = "WinPE USB"; Size = 8GB; PartitionStyle = "GPT"
+        MockPartitions = @(
+            [PSCustomObject]@{ PartitionNumber = 1; DriveLetter = "W"; Size = 8GB; MockFileSystem = "FAT32"; MockLabel = "WinPE"; MockProbeRoot = $dirPeNtfs; Guid = "{11111111-2222-3333-4444-555555555555}" }
+        )
+    }
+    $step2Sys = [PSCustomObject]@{ Vendor = "HP"; HintVendor = "HP"; ModelName = "Test PC" }
+    $step2Diag = [PSCustomObject]@{
+        BootMode = $directDiagMock.BootMode; SecureBootState = "Off"; FirmwareEnumOk = $true
+        FastBootWarn = $false; CanBootMenu = $true; IsConfirmedBlocked = $false
+    }
+    $cases = @(
+        @{ Disk = $ventoyDisk; Profile = "Ventoy"; Label = "Ventoy"; Method = "UEFI Variable MBR" },
+        @{ Disk = $winPeDisk; Profile = "StandardWinPE"; Label = "WinPE"; Method = "UEFI Variable GPT" },
+        @{ Disk = $mockPhoenixDisk; Profile = "RufusUefiNtfs"; Label = "Rufus"; Method = "UEFI Variable GPT" }
+    )
+
+    & {
+        $calls = New-Object System.Collections.Generic.List[string]
+        function Invoke-DirectUsbEfiBootSetup($usb, [bool]$allowNonFatFallback) {
+            $calls.Add("BCD:$($usb.DiskNumber)")
+            [PSCustomObject]@{ Success = $false; Error = "Simulated BCD registration failure"; UnsafeToReboot = $false }
+        }
+        function Invoke-UefiVariableUsbBootSetup($usb) {
+            $calls.Add("UEFI:$($usb.DiskNumber)")
+            [PSCustomObject]@{ Success = $true; Error = ""; UnsafeToReboot = $false }
+        }
+        function Set-VerifiedBootSequence([string]$targetGuid) {
+            throw "Fixture should not select a native boot entry ($targetGuid)"
+        }
+        function Invoke-SafeRebootCore { throw "BootNext registration must not reboot" }
+
+        foreach ($case in $cases) {
+            $info = Get-PhysicalUsbInfo @($case.Disk) @() $false
+            $usb = $info.PhysicalUsbList[0]
+            Assert-Eq $usb.BootMediaProfile $case.Profile "OneClick detects the $($case.Label) profile"
+            Assert-Eq (Format-UsbBootMediaProfileLabel $usb) $case.Label "SID displays the $($case.Label) type"
+            $decision = Resolve-UsbBootDecision $step2Sys $step2Diag $info @() 1
+            Assert-Eq $decision.Action "DIRECT_USB_BOOT" "OneClick offers direct boot for one $($case.Label) USB"
+            $guidance = Get-PreSidGuidance $step2Sys $mockEfiClean $step2Diag $info @() $false $decision
+            Assert-Eq $guidance.RecommendedAction "USB_REBOOT" "SID guidance offers direct boot for $($case.Label)"
+            Assert-True ($guidance.Title -like "$($case.Label)*") "SID guidance names the $($case.Label) media"
+
+            $snap = [PSCustomObject]@{ UsbInfo = $info; BiosDiag = $step2Diag; MatchedEntries = @(); InternalDisks = @() }
+            $calls.Clear()
+            $result = Invoke-SidUsbBootNextPipeline $step2Sys $snap $usb
+            Assert-True $result.Success "SID registers the $($case.Label) boot target through OneClick"
+            Assert-Eq $result.Method $case.Method "SID receives the $($case.Label) engine BootNext method"
+            Assert-Eq ($calls -join ",") "BCD:$($usb.DiskNumber),UEFI:$($usb.DiskNumber)" "$($case.Label) tries BCD and then UEFI for the selected disk"
+
+            $calls.Clear()
+            $snap.InternalDisks = @($case.Disk)
+            $refused = Invoke-SidUsbBootNextPipeline $step2Sys $snap $usb
+            Assert-True (-not $refused.Success -and $calls.Count -eq 0) "SID refuses a disk classified as internal before registration"
+        }
+
+        $internalEntry = [PSCustomObject]@{
+            Identifier = "{11111111-2222-3333-4444-555555555550}"; Device = "partition=C:"
+            Description = "UEFI: Rufus Test USB"; Path = "\EFI\BOOT\BOOTX64.EFI"; MatchTier = 1; IsExact = $true
+        }
+        $snap.InternalDisks = @()
+        $snap.MatchedEntries = @($internalEntry)
+        $calls.Clear()
+        $r = Invoke-SidUsbBootNextPipeline $step2Sys $snap $null $internalEntry
+        Assert-True (-not $r.Success -and $calls.Count -eq 0) "SID refuses a firmware entry pointing at a non-USB partition"
+    }
+
+    & {
+        $internal = @(
+            [PSCustomObject]@{ Number = 0; FriendlyName = "Windows"; BusType = "NVMe"; PartitionStyle = "GPT"; IsBoot = $true },
+            [PSCustomObject]@{ Number = 1; FriendlyName = "System"; BusType = "SATA"; PartitionStyle = "GPT"; IsSystem = $true },
+            [PSCustomObject]@{ Number = 2; FriendlyName = "Auxiliary"; BusType = "SATA"; PartitionStyle = "GPT" }
+        )
+        $partitions = @{
+            0 = @([PSCustomObject]@{ PartitionNumber = 1; IsEsp = $true })
+            1 = @([PSCustomObject]@{ PartitionNumber = 1; IsEsp = $true })
+            2 = @([PSCustomObject]@{ PartitionNumber = 1; IsEsp = $true; VolumePath = $dirPeNtfs })
+        }
+        function Get-DiskInventory { [PSCustomObject]@{ Disks = $internal; Partitions = $partitions; UsedFallback = $true } }
+        function Get-DiskNumbersForPath([string]$path) {
+            if ($path -eq ($env:SystemDrive + "\")) { return 0 }
+            if ($path -eq "\Device\HarddiskVolume2") { return 1 }
+        }
+        function Get-ItemProperty { [PSCustomObject]@{ SystemPartition = "\Device\HarddiskVolume2" } }
+        function Get-UsbPnpDiskLookup { @{} }
+        function Get-PartitionBootloaderProbeState([int]$diskNum) {
+            if ($diskNum -ne 2) { throw "Protected disk $diskNum was probed" }
+            return "ACTIVE"
+        }
+        function Invoke-WithEspMount { throw "Protected disk was mounted" }
+        # Only the separate synthetic auxiliary ESP is eligible for a cleanup probe.
+        $partitions[2][0].VolumePath = ""
+        $report = Get-InternalBootloaderReport $false
+        Assert-True $report.SplitBoot "STEP 1 protects separate Windows and EFI system disks"
+        Assert-Eq (($report.Items | Where-Object IsProtected).DiskNumber -join ",") "0,1" "STEP 1 lists both boot disks as protected"
+        Assert-Eq $report.ActionableConflictItems[0].DiskNumber 2 "STEP 1 preserves detection of an auxiliary EFI conflict"
+        $action = Invoke-BootloaderAction $report.Items[1] "DISABLE"
+        Assert-Eq $action.Status "BLOCKED" "STEP 1 blocks rename on the current system disk"
+        $guidance = Get-PreSidGuidance $step2Sys $report $step2Diag $multiRes @() $false
+        Assert-Eq $guidance.RecommendedAction "STEP1_SPLIT" "STEP 1 disk conflict takes precedence over USB readiness"
+    }
 } finally {
     if (Test-Path -LiteralPath $peMockRoot) {
         Remove-Item -LiteralPath $peMockRoot -Recurse -Force -ErrorAction SilentlyContinue

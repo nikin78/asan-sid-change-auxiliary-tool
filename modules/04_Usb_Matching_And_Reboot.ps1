@@ -102,11 +102,7 @@ function Get-PreSidStep2Snapshot($sysInfo, $preClassifiedDisks = $null, [bool]$p
  }
 
  $diag = Get-BiosDiagnostics $sysInfo $usbDisks $entries $matchedEntries.Count $bcdEnumOk $inventory
- if (-not $diag.PSObject.Properties["SecureBootSignals"]) {
-  $sbSignals = @($diag.Evidence | Where-Object { [string]$_ -like "SecureBoot:*" })
-  if ($sbSignals.Count -eq 0) { $sbSignals = @("SecureBoot = " + $diag.SecureBootState + " (" + $diag.SecureBootConfidence + ")") }
-  Add-Member -InputObject $diag -NotePropertyName SecureBootSignals -NotePropertyValue $sbSignals -Force
- }
+ Add-SidBiosDiagnosticSignals $diag $sysInfo
  $decision = Resolve-UsbBootDecision $sysInfo $diag $usbInfo $matchedEntries $usbDisks.Count
 
  return [PSCustomObject]@{

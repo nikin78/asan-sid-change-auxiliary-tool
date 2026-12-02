@@ -27,7 +27,7 @@ try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch {}
 $ErrorActionPreference = "Continue"
 $script:ToolVersion = "2.4.1"
 $script:BuildDate = "2026-12-02"
-$script:BuildCommit = "88c5136"
+$script:BuildCommit = "677037e"
 $script:OneClickEngineVersion = "1.2.0"
 # The bundled engine supplies U, Invoke-NativeOem, and Parse-BcdFirmwareLines.
 # Pass SID launcher staging state to the engine's SELF_PATH resolver.
@@ -5533,6 +5533,9 @@ function Show-BootloaderManager([bool]$isWinPE) {
 # Attach OsSummary & DisplayVendor onto OneClick Get-SystemInfo result for GUI/meta header
 function Add-SidSystemDisplayProperties($sysInfo) {
  if (-not $sysInfo) { return $null }
+ if ($sysInfo.AssetCode -eq "S8" -and $sysInfo.ModelName -eq "Samsung Desktop (S8)") {
+  $sysInfo.ModelName = "Samsung DB400T8A (S8)"
+ }
  if (-not $sysInfo.PSObject.Properties["OsSummary"] -or [string]::IsNullOrWhiteSpace([string]$sysInfo.OsSummary)) {
   $osSummary = "Windows"
   try {
@@ -5565,6 +5568,63 @@ function Add-SidSystemDisplayProperties($sysInfo) {
   Add-Member -InputObject $sysInfo -NotePropertyName DisplayVendor -NotePropertyValue $displayVendor -Force
  }
  return $sysInfo
+}
+
+# Keep SID's vendor Secure Boot cross-check while using the engine's API and registry verdict.
+function Resolve-SidSecureBootCrossCheck([string]$apiSignal, [string]$regSignal, [string]$wmiSignal, [bool]$isLegacyMode = $false) {
+ $result = Resolve-SecureBootCrossCheck $apiSignal $regSignal $isLegacyMode
+ if ($wmiSignal -notin @("On", "Off")) { return $result }
+
+ $result.Signals += "Vendor WMI SecureBoot = $wmiSignal"
+ if ($result.State -eq "Conflict" -or ($result.State -in @("On", "Off") -and $result.State -ne $wmiSignal)) {
+  $result.State = "Conflict"
+  $result.Confidence = "Conflict"
+ } else {
+  $result.Confidence = if ($result.State -eq $wmiSignal -and $result.Confidence -ne "LegacyNotSupported") { "CrossConfirmed" } else { "SingleSource" }
+  $result.State = $wmiSignal
+ }
+ $result.IsOnOrRisk = $result.State -in @("On", "Conflict")
+ return $result
+}
+
+function Add-SidBiosDiagnosticSignals($diag, $sysInfo) {
+ $apiSignal = "Unavailable"
+ $regSignal = "Unavailable"
+ $vendorRows = @(foreach ($line in $diag.Evidence) {
+  if ($line -match '^SecureBoot: Confirm-SecureBootUEFI = (.+)$') { $apiSignal = $matches[1] }
+  elseif ($line -match '^SecureBoot: Registry UEFISecureBootEnabled = (.+)$') { $regSignal = $matches[1] }
+  elseif ($line -match '^(?:HP Secure Boot(?: \(Compound\))?|HP Legacy Support|Dell SecureBoot|Lenovo SecureBoot): (.+?) = (.+)$') {
+   $name = $matches[1]
+   $value = $matches[2]
+   [PSCustomObject]@{ Name = $name; CurrentValue = $value; CurrentSetting = "$name,$value" }
+  }
+ })
+ # Reuse the engine's OEM parsers on the settings already captured in the report.
+ $oem = if ($vendorRows.Count) {
+  if ($sysInfo.Vendor -eq "HP") { Resolve-HpBiosDiagnostics $vendorRows }
+  elseif ($sysInfo.Vendor -eq "Dell") { Resolve-DellBiosDiagnostics $vendorRows }
+  elseif ($sysInfo.HintVendor -eq "Lenovo") { Resolve-LenovoBiosDiagnostics $vendorRows }
+ }
+ $secure = Resolve-SidSecureBootCrossCheck $apiSignal $regSignal $oem.SecureBootWmi ($diag.BootMode.Mode -eq "Legacy")
+ $diag.SecureBootState = $secure.State
+ $diag.SecureBootConfidence = $secure.Confidence
+ $diag.SecureBoot = $secure.IsOnOrRisk
+ $diag.HasSignalConflict = $diag.HasSignalConflict -or $secure.State -eq "Conflict"
+ $signals = @($secure.Signals)
+ if ($diag.BootMode.IsUefi) {
+  try {
+   $dg = Get-CimInstance -Namespace "root\Microsoft\Windows\DeviceGuard" -ClassName "Win32_DeviceGuard" -ErrorAction Stop | Select-Object -First 1
+   if ($dg.AvailableSecurityProperties) {
+    $signals += "Win32_DeviceGuard Secure Boot available = " + ($dg.AvailableSecurityProperties -contains 2)
+   }
+  } catch {}
+ }
+ Add-Member -InputObject $diag -NotePropertyName SecureBootSignals -NotePropertyValue $signals -Force
+ $diag.Evidence = @($diag.Evidence | Where-Object { $_ -notlike "SecureBoot:*" }) + @($signals | ForEach-Object { "SecureBoot: " + $_ })
+ try {
+  $fastStartup = (Get-ItemProperty -LiteralPath "HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Power" -Name HiberbootEnabled -ErrorAction Stop).HiberbootEnabled -eq 1
+  $diag.Evidence += "Windows Fast Startup (HiberbootEnabled) = $fastStartup"
+ } catch {}
 }
 
 # Concise Korean/English boot media type label from OneClick BootMediaProfile
@@ -5692,9 +5752,9 @@ function Get-PreSidGuidance($sysInfo, $efiRep, $diag, $usbInfo, [array]$matchedE
   }
  }
 
- $primaryUsb = $usbInfo.PhysicalUsbList | Select-Object -First 1
+ $primaryUsb = if ($decision.TargetUsb) { $decision.TargetUsb } else { $usbInfo.PhysicalUsbList | Select-Object -First 1 }
  $mediaName = Format-UsbBootMediaProfileLabel $primaryUsb
- $isVentoyUsb = ($null -ne $usbInfo.PSObject.Properties["IsVentoy"] -and [bool]$usbInfo.IsVentoy) -or (($matchedEntries | Where-Object { [string]$_.Description -match "(?i)Ventoy" }).Count -gt 0)
+ $isVentoyUsb = [bool]$primaryUsb.IsVentoy
  $ventoySignedOk = ($primaryUsb -and $primaryUsb.PSObject.Properties["IsVentoy"] -and [bool]$primaryUsb.IsVentoy -and
                     $primaryUsb.PSObject.Properties["SecureBootSignStatus"] -and $primaryUsb.SecureBootSignStatus -eq "SignedUefiCa" -and
                     $primaryUsb.PSObject.Properties["VentoySecureBootMarkers"] -and [bool]$primaryUsb.VentoySecureBootMarkers -and
@@ -5960,11 +6020,7 @@ function Get-PreSidStep2Snapshot($sysInfo, $preClassifiedDisks = $null, [bool]$p
  }
 
  $diag = Get-BiosDiagnostics $sysInfo $usbDisks $entries $matchedEntries.Count $bcdEnumOk $inventory
- if (-not $diag.PSObject.Properties["SecureBootSignals"]) {
-  $sbSignals = @($diag.Evidence | Where-Object { [string]$_ -like "SecureBoot:*" })
-  if ($sbSignals.Count -eq 0) { $sbSignals = @("SecureBoot = " + $diag.SecureBootState + " (" + $diag.SecureBootConfidence + ")") }
-  Add-Member -InputObject $diag -NotePropertyName SecureBootSignals -NotePropertyValue $sbSignals -Force
- }
+ Add-SidBiosDiagnosticSignals $diag $sysInfo
  $decision = Resolve-UsbBootDecision $sysInfo $diag $usbInfo $matchedEntries $usbDisks.Count
 
  return [PSCustomObject]@{
@@ -7405,7 +7461,7 @@ function Build-FullDiagnosticBundleText($sysInfo, $step2Snap, $postStatus, [stri
  $biosText = if ($step2Snap -and $step2Snap.BiosDiag) {
   Format-BiosCrossCheckReport $sysInfo $step2Snap.BiosDiag $step2Snap.UsbInfo $step2Snap.MatchedEntries
  } else {
-  U "BIOS \uC9C4\uB2E8 \uC815\uBCF4\uAC00 \uC544\uC9C1 \uC218\uC9D1\uB418\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4."
+  ("OneClick Engine v" + $script:OneClickEngineVersion + "`r`n" + (U "BIOS \uC9C4\uB2E8 \uC815\uBCF4\uAC00 \uC544\uC9C1 \uC218\uC9D1\uB418\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4."))
  }
  $nvramText = if ($step2Snap -and $step2Snap.BcdOutput -and $step2Snap.BcdOutput.Count -gt 0) {
   ($step2Snap.BcdOutput -join "`r`n")
@@ -7766,6 +7822,7 @@ function Show-GuiIgnoreConfirmDialog($ownerForm) {
 
 # Build the main WinForms Form using Asan Desktop UI 4-Zone Fixed Shell
 function New-SidAuxMainForm($sysInfo, [bool]$autoPopulate = $true) {
+ $null = Add-SidSystemDisplayProperties $sysInfo
  Add-Type -AssemblyName System.Windows.Forms -ErrorAction SilentlyContinue
  Add-Type -AssemblyName System.Drawing -ErrorAction SilentlyContinue
  [System.Windows.Forms.Application]::EnableVisualStyles()
@@ -8680,7 +8737,7 @@ function New-SidAuxMainForm($sysInfo, [bool]$autoPopulate = $true) {
   $isUefi = ($null -ne $snap -and $null -ne $snap.BiosDiag -and [bool]$snap.BiosDiag.BootMode.IsUefi)
   $canStep2Act = (-not $busy -and $isUefi -and -not $isLocked)
   $selUsbTag = if ($ui.DgvUsb.SelectedRows.Count -gt 0) { $ui.DgvUsb.SelectedRows[0].Tag } else { $null }
-  $hasBootableSel = ($null -ne $selUsbTag -and ($selUsbTag.Kind -in @("NVRAM", "DIRECT_EFI_READY", "PHYSICAL_UNVERIFIED")) -and (-not $snap.BiosDiag.IsConfirmedBlocked))
+  $hasBootableSel = ($null -ne $selUsbTag.Disk -and ($selUsbTag.Kind -in @("NVRAM", "DIRECT_EFI_READY", "PHYSICAL_UNVERIFIED")) -and (-not $snap.BiosDiag.IsConfirmedBlocked))
   $canUsbReboot = ($canStep2Act -and $hasBootableSel)
 
   $step2BlockTip = if ($busy) {
@@ -8867,32 +8924,30 @@ function New-SidAuxMainForm($sysInfo, [bool]$autoPopulate = $true) {
     for ($i = 0; $i -lt $matched.Count; $i++) {
      $m = $matched[$i]
      $devStr = if ($m.Device) { [string]$m.Device } else { U "UEFI \uD38C\uC6E8\uC5B4" }
-     $ownerDisk = $null
-     foreach ($pd in $physList) {
-      $pdPats = if ($pd.PSObject.Properties["DevicePatterns"] -and $pd.DevicePatterns) {
-       (@($pd.DevicePatterns | ForEach-Object { ConvertTo-SafeDeviceRegex ([string]$_) } | Where-Object { $_ }) | Select-Object -Unique) -join "|"
-      } else { "" }
-      if (($pdPats -and $m.Device -and ([string]$m.Device -match $pdPats)) -or
-          ($m.IsExact -and $pd.Model -and ([string]$m.Description -match [regex]::Escape($pd.Model)))) {
-       $ownerDisk = $pd
-       if ($m.IsExact) { $coveredDiskNums[[int]$pd.DiskNumber] = $true }
-       break
-      }
-     }
+     $ownerDisk = Find-OwnerUsbDiskForNvramEntry $m $physList
+     $nativeReady = ($ownerDisk -and (Select-PreferredNativeNvramEntry $ownerDisk @($m) $st.SysInfo))
+     if ($nativeReady) { $coveredDiskNums[[int]$ownerDisk.DiskNumber] = $true }
      $isSelfMatch = ($null -ne $ownerDisk -and $ownerDisk.PSObject.Properties["IsSelfHostUsb"] -and [bool]$ownerDisk.IsSelfHostUsb)
      $kindBadge = if ($isSelfMatch) { U "\uC2E4\uD589 USB" } else { U "\uBD80\uD305 \uB300\uC0C1" }
      $matchLvl = if ($m.IsExact) { U "\uC815\uD655 \uC77C\uCE58" } else { U "\uBC94\uC6A9 \uD56D\uBAA9" }
-     $guideTxt = if ($m.IsExact) { U "\uBC14\uB85C 1\uD68C\uC131 \uC7AC\uBD80\uD305\uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4" } else { U "\uD56D\uBAA9 \uC774\uB984\uC744 \uD655\uC778\uD55C \uB4A4 \uC7AC\uBD80\uD305\uD574 \uC8FC\uC138\uC694" }
-     $rIdx = $u.DgvUsb.Rows.Add($kindBadge, $matchLvl, [string]$m.Description, $devStr, $guideTxt)
+     $guideTxt = if (-not $ownerDisk) {
+      U "\uACE0\uAE09 \uBD80\uD305\uC5D0\uC11C USB\uB97C \uC120\uD0DD\uD574 \uC8FC\uC138\uC694"
+     } elseif ($nativeReady) {
+      U "\uBC14\uB85C 1\uD68C\uC131 \uC7AC\uBD80\uD305\uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4"
+     } else {
+      U "USB\uC758 EFI \uBD80\uD305 \uACBD\uB85C\uB97C \uD655\uC778\uD569\uB2C8\uB2E4"
+     }
+     $name = if ($ownerDisk.BootMediaProfile) { (Format-UsbBootMediaProfileLabel $ownerDisk) + (U " \u00B7 ") + $m.Description } else { [string]$m.Description }
+     $rIdx = $u.DgvUsb.Rows.Add($kindBadge, $matchLvl, $name, $devStr, $guideTxt)
      $row = $u.DgvUsb.Rows[$rIdx]
      $row.Tag = [PSCustomObject]@{ Kind = "NVRAM"; Entry = $m; Disk = $ownerDisk }
      Set-AsanCellSemanticStyle $row.Cells[0] "OK" $t $f $true
      Set-AsanCellSemanticStyle $row.Cells[1] $(if ($m.IsExact) { "OK" } else { "Warn" }) $t $f $true
      $tip = ([string]$m.MatchTag) + "`r`nGUID: " + $m.Identifier + "`r`n" + (U "\uC7A5\uCE58: ") + $devStr
      foreach ($cell in $row.Cells) { $cell.ToolTipText = $tip }
-     if ($firstBootRowIdx -lt 0) { $firstBootRowIdx = $rIdx }
-     if ($m.IsExact -and $exactOrDirectRowIdx -lt 0) { $exactOrDirectRowIdx = $rIdx }
-     if ($isSelfMatch -and $selfPrefRowIdx -lt 0) { $selfPrefRowIdx = $rIdx }
+     if ($ownerDisk -and $firstBootRowIdx -lt 0) { $firstBootRowIdx = $rIdx }
+     if ($nativeReady -and $exactOrDirectRowIdx -lt 0) { $exactOrDirectRowIdx = $rIdx }
+     if ($isSelfMatch -and $nativeReady -and $selfPrefRowIdx -lt 0) { $selfPrefRowIdx = $rIdx }
     }
    }
 
@@ -8906,7 +8961,9 @@ function New-SidAuxMainForm($sysInfo, [bool]$autoPopulate = $true) {
      $devStr = $drvPrefix + $ud.SizeGB + $efiPartHint + $roTag
      $dispName = if ($ud.PSObject.Properties["DisplayLabel"] -and $ud.DisplayLabel) { [string]$ud.DisplayLabel } else { [string]$ud.Model }
 
-     if ($ud.IsEfiReady) {
+     if ($ud.BootMediaProfile) { $dispName = (Format-UsbBootMediaProfileLabel $ud) + (U " \u00B7 ") + $dispName }
+
+     if ($ud.IsEfiReady -or $ud.CanDirectEfiBoot) {
       $kindBadge = if ($isSelf) { U "\uC2E4\uD589 USB" } else { U "\uBD80\uD305 \uB514\uC2A4\uD06C" }
       $hasResolvedEfi = ($ud.PSObject.Properties["BestEfiRelPath"] -and [bool]$ud.BestEfiRelPath)
       $matchBadge = if ($hasResolvedEfi) { U "EFI \uC9C1\uC811 \uBD80\uD305" } else { U "\uC228\uAE40 EFI \uBD80\uD305" }
@@ -8949,7 +9006,7 @@ function New-SidAuxMainForm($sysInfo, [bool]$autoPopulate = $true) {
    if ($selTargetIdx -ge 0) { $u.DgvUsb.Rows[$selTargetIdx].Selected = $true }
 
    # 4. Contextual Guidance Banner & Sync All Buttons
-   $guid = Get-PreSidGuidance $st.SysInfo $efiRep $snap.BiosDiag $snap.UsbInfo $snap.MatchedEntries $st.Step1Bypassed
+   $guid = Get-PreSidGuidance $st.SysInfo $efiRep $snap.BiosDiag $snap.UsbInfo $snap.MatchedEntries $st.Step1Bypassed $snap.Decision
    $st.PreGuidance = $guid
    Set-AsanGuidanceBannerVisual $u.PreBanner $u.PreAccent $u.LblPreBanTitle $u.LblPreBanMsg $guid $t
    & $u.SyncButtonStates
@@ -9246,86 +9303,46 @@ function New-SidAuxMainForm($sysInfo, [bool]$autoPopulate = $true) {
 
  # STEP 2: Confirmed 1-Time USB Reboot (Rule #3: ALWAYS confirm before reboot!)
  $btnUsbReboot.Add_Click({
-  if ($ui.DgvUsb.SelectedRows.Count -eq 0 -or $null -eq $ui.DgvUsb.SelectedRows[0].Tag) { return }
+  if ($ui.DgvUsb.SelectedRows.Count -eq 0) { return }
   $rowTag = $ui.DgvUsb.SelectedRows[0].Tag
-  if ($rowTag.Kind -in @("DIRECT_EFI_READY", "PHYSICAL_UNVERIFIED")) {
-   $ud = $rowTag.Disk
-   $dispLbl = if ($ud.PSObject.Properties["DisplayLabel"] -and $ud.DisplayLabel) { [string]$ud.DisplayLabel } else { [string]$ud.Model }
-   if ($rowTag.Kind -eq "DIRECT_EFI_READY") {
-    $efiInfo = if ($ud.PSObject.Properties["BestEfiRelPath"] -and $ud.BestEfiRelPath) {
-     $ud.BestBootPartDisplay + $ud.BestEfiRelPath
-    } elseif ($ud.PSObject.Properties["BestBootPartDisplay"] -and $ud.BestBootPartDisplay) {
-     $ud.BestBootPartDisplay
-    } else {
-     "UEFI EFI"
-    }
-    $dMsg = (U "\uC544\uB798 WinPE USB\uC758 EFI \uBD80\uD305 \uC601\uC5ED\uC73C\uB85C 1\uD68C\uC131 \uC7AC\uBD80\uD305\uC744 \uC9C4\uD589\uD560\uAE4C\uC694?`r`n\uC774\uBC88 \uC7AC\uBD80\uD305\uC5D0\uB9CC \uC801\uC6A9\uB418\uBA70 \uB2E4\uC74C \uBD80\uD305\uBD80\uD130\uB294 \uC6D0\uB798 Windows\uB85C \uC2DC\uC791\uB429\uB2C8\uB2E4.`r`n`r`n") +
-            (U "\uBD80\uD305 \uB514\uC2A4\uD06C: ") + $dispLbl + "  " + $ud.SizeGB + "`r`n" +
-            (U "\uBD80\uD305 \uACBD\uB85C: ") + $efiInfo
-   } else {
-    $dMsg = (U "\uC120\uD0DD\uD55C USB\uC5D0\uC11C \uC228\uAE40 EFI \uBD80\uD305 \uC601\uC5ED\uC744 \uCC3E\uC544 1\uD68C\uC131 \uC7AC\uBD80\uD305\uC744 \uC2DC\uB3C4\uD560\uAE4C\uC694?`r`n\uBD80\uD305 \uD30C\uC77C\uC774 \uC5C6\uC73C\uBA74 Windows \uACE0\uAE09 \uBD80\uD305 \uD654\uBA74\uC73C\uB85C \uC548\uB0B4\uD569\uB2C8\uB2E4.`r`n`r`n") +
-            (U "\uB300\uC0C1 USB: ") + $dispLbl + "  " + $ud.SizeGB
-   }
-   $drD = [System.Windows.Forms.MessageBox]::Show($ui.Form, $dMsg, (U "USB \uC7AC\uBD80\uD305 \uD655\uC778"), [System.Windows.Forms.MessageBoxButtons]::YesNo, [System.Windows.Forms.MessageBoxIcon]::Question)
-   if ($drD -ne [System.Windows.Forms.DialogResult]::Yes) { return }
+  $ud = $rowTag.Disk
+  if (-not $ud) { return }
 
-   $dSet = Invoke-DirectUsbEfiBootSetup $ud
-   if ($dSet.Success) {
-    & $ui.AppendLog ((U "1\uD68C\uC131 EFI \uC9C1\uC811 \uBD80\uD305 \uB4F1\uB85D \uC644\uB8CC: ") + $dispLbl + "  " + $dSet.Device + $dSet.Path)
-    $rbD = Invoke-SafeRebootCore "/r /f /t 0"
-    if ($rbD.Success) { $ui.Form.Close(); return }
-    $errD = "shutdown /r /f /t 0 ExitCode=" + $rbD.ExitCode + " " + $rbD.Output
-    Invoke-GuiErrorReportPrompt $ui (U "\uC7AC\uBD80\uD305 \uC624\uB958") (U "\uC7AC\uBD80\uD305 \uBA85\uB839 \uC2E4\uD328\uD588\uC2B5\uB2C8\uB2E4.") $errD
-    return
-   }
-   & $ui.AppendLog ((U "EFI \uC9C1\uC811 \uBD80\uD305 \uB4F1\uB85D \uC2E4\uD328: ") + $dSet.Error)
-   $fbDirectMsg = (U "USB\uC758 EFI \uBD80\uD305 \uD56D\uBAA9\uC744 \uC9C1\uC811 \uB4F1\uB85D\uD558\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4.`r`n\uB300\uC2E0 Windows \uACE0\uAE09 \uBD80\uD305 \uD654\uBA74\uC73C\uB85C \uC774\uB3D9\uD574 \uC7A5\uCE58 \uC0AC\uC6A9 \uBA54\uB274\uC5D0\uC11C USB\uB97C \uC120\uD0DD\uD560\uAE4C\uC694?")
-   $drFbD = [System.Windows.Forms.MessageBox]::Show($ui.Form, $fbDirectMsg, (U "\uACE0\uAE09 \uBD80\uD305 \uC804\uD658 \uC548\uB0B4"), [System.Windows.Forms.MessageBoxButtons]::YesNo, [System.Windows.Forms.MessageBoxIcon]::Warning)
-   if ($drFbD -eq [System.Windows.Forms.DialogResult]::Yes) {
-    $rbHp = Invoke-SafeRebootCore "/r /o /f /t 0"
-    if ($rbHp.Success) { $ui.Form.Close(); return }
-    $errHp = "shutdown /r /o /f /t 0 ExitCode=" + $rbHp.ExitCode + " " + $rbHp.Output
-    Invoke-GuiErrorReportPrompt $ui (U "\uC7AC\uBD80\uD305 \uC624\uB958") (U "\uACE0\uAE09 \uBD80\uD305 \uC7AC\uBD80\uD305\uC5D0 \uC2E4\uD328\uD588\uC2B5\uB2C8\uB2E4.") $errHp
-   }
+  $dispLbl = if ($ud.DisplayLabel) { [string]$ud.DisplayLabel } else { [string]$ud.Model }
+  if ($ud.BootMediaProfile) { $dispLbl = (Format-UsbBootMediaProfileLabel $ud) + (U " \u00B7 ") + $dispLbl }
+  $targetInfo = if ($rowTag.Entry) {
+   $rowTag.Entry.Description
+  } elseif ($ud.BestEfiRelPath) {
+   $ud.BestBootPartDisplay + $ud.BestEfiRelPath
+  } else {
+   U "\uC228\uAE40 EFI \uC601\uC5ED \uAC80\uC0C9"
+  }
+  $confirmMsg = (U "\uC544\uB798 USB\uB85C 1\uD68C\uC131 \uC7AC\uBD80\uD305\uC744 \uC9C4\uD589\uD560\uAE4C\uC694?") + "`r`n`r`n" + $dispLbl + "  " + $ud.SizeGB + "`r`n" + $targetInfo
+  $confirm = [System.Windows.Forms.MessageBox]::Show($ui.Form, $confirmMsg, (U "USB \uC7AC\uBD80\uD305 \uD655\uC778"), [System.Windows.Forms.MessageBoxButtons]::YesNo, [System.Windows.Forms.MessageBoxIcon]::Question)
+  if ($confirm -ne [System.Windows.Forms.DialogResult]::Yes) { return }
+
+  $result = Invoke-SidUsbBootNextPipeline $ui.State.SysInfo $ui.State.Step2Snap $ud $rowTag.Entry
+  if ($result.Success) {
+   & $ui.AppendLog ((U "1\uD68C\uC131 USB \uBD80\uD305 \uB4F1\uB85D \uC644\uB8CC ") + $dispLbl + " | " + $result.Method)
+   $reboot = Invoke-SafeRebootCore "/r /f /t 0"
+   if ($reboot.Success) { $ui.Form.Close(); return }
+   $err = "shutdown /r /f /t 0 ExitCode=" + $reboot.ExitCode + " " + $reboot.Output
+   Invoke-GuiErrorReportPrompt $ui (U "\uC7AC\uBD80\uD305 \uC624\uB958") (U "\uC7AC\uBD80\uD305 \uBA85\uB839 \uC2E4\uD589\uC5D0 \uC2E4\uD328\uD588\uC2B5\uB2C8\uB2E4.") $err
    return
   }
-  if ($rowTag.Kind -ne "NVRAM") { return }
-  $target = $rowTag.Entry
-  $devStr = if ($target.Device) { $target.Device } else { U "UEFI \uD38C\uC6E8\uC5B4" }
-  $cMsg = (U "\uC544\uB798 USB \uD56D\uBAA9\uC73C\uB85C 1\uD68C\uC131 \uC7AC\uBD80\uD305\uC744 \uC9C4\uD589\uD560\uAE4C\uC694?`r`n\uC774\uBC88 \uC7AC\uBD80\uD305\uC5D0\uB9CC \uC801\uC6A9\uB418\uBA70 \uB2E4\uC74C \uBD80\uD305\uBD80\uD130\uB294 \uC6D0\uB798 Windows\uB85C \uC2DC\uC791\uB429\uB2C8\uB2E4.`r`n`r`n") +
-          (U "\uBD80\uD305 \uD56D\uBAA9: ") + $target.Description + "`r`n" +
-          (U "\uC77C\uCE58 \uC218\uC900: ") + $target.MatchTag + "`r`n" +
-          (U "\uC5F0\uACB0 \uC815\uBCF4: ") + $devStr
-  $dr = [System.Windows.Forms.MessageBox]::Show($ui.Form, $cMsg, (U "USB \uC7AC\uBD80\uD305 \uD655\uC778"), [System.Windows.Forms.MessageBoxButtons]::YesNo, [System.Windows.Forms.MessageBoxIcon]::Question)
-  if ($dr -ne [System.Windows.Forms.DialogResult]::Yes) { return }
 
-  $setRes = Invoke-NativeOem "bcdedit.exe" ("/set {fwbootmgr} bootsequence " + $target.Identifier)
-  if ($setRes.ExitCode -eq 0) {
-   & $ui.AppendLog ((U "1\uD68C\uC131 \uBD80\uD305 \uC21C\uC11C \uC9C0\uC815 \uC644\uB8CC: ") + $target.Description)
-   $rb = Invoke-SafeRebootCore "/r /f /t 0"
-   if ($rb.Success) { $ui.Form.Close(); return }
-   $errDet = "shutdown /r /f /t 0 ExitCode=" + $rb.ExitCode + " " + $rb.Output
-   Invoke-GuiErrorReportPrompt $ui (U "\uC7AC\uBD80\uD305 \uC624\uB958") (U "\uC7AC\uBD80\uD305 \uBA85\uB839 \uC2E4\uD328\uC5D0 \uC2E4\uD328\uD588\uC2B5\uB2C8\uB2E4.") $errDet
-  } else {
-   $bcdErr = ($setRes.Lines -join " ")
-   & $ui.AppendLog ((U "NVRAM \uBD80\uD305 \uC21C\uC11C \uBCC0\uACBD \uC2E4\uD328: ") + $bcdErr)
-   if ($rowTag.Disk -and $rowTag.Disk.IsEfiReady) {
-    $healSet = Invoke-DirectUsbEfiBootSetup $rowTag.Disk
-    if ($healSet.Success) {
-     & $ui.AppendLog ((U "EFI \uC9C1\uC811 \uBD80\uD305 \uB300\uCCB4 \uB4F1\uB85D \uC644\uB8CC: ") + $healSet.Device + $healSet.Path)
-     $rbHeal = Invoke-SafeRebootCore "/r /f /t 0"
-     if ($rbHeal.Success) { $ui.Form.Close(); return }
-    }
-   }
-   $fbMsg = (U "NVRAM \uBD80\uD305 \uC21C\uC11C\uB97C \uBCC0\uACBD\uD558\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4.`r`n\uB300\uC2E0 Windows \uACE0\uAE09 \uBD80\uD305 \uD654\uBA74\uC73C\uB85C \uC774\uB3D9\uD574 \uC7A5\uCE58 \uC0AC\uC6A9 \uBA54\uB274\uC5D0\uC11C USB\uB97C \uC120\uD0DD\uD560\uAE4C\uC694?")
-   $drFb = [System.Windows.Forms.MessageBox]::Show($ui.Form, $fbMsg, (U "\uACE0\uAE09 \uBD80\uD305 \uC804\uD658 \uC548\uB0B4"), [System.Windows.Forms.MessageBoxButtons]::YesNo, [System.Windows.Forms.MessageBoxIcon]::Warning)
-   if ($drFb -eq [System.Windows.Forms.DialogResult]::Yes) {
-    $rb2 = Invoke-SafeRebootCore "/r /o /f /t 0"
-    if ($rb2.Success) { $ui.Form.Close(); return }
-    $errDet2 = "shutdown /r /o /f /t 0 ExitCode=" + $rb2.ExitCode + " " + $rb2.Output
-    Invoke-GuiErrorReportPrompt $ui (U "\uC7AC\uBD80\uD305 \uC624\uB958") (U "\uACE0\uAE09 \uBD80\uD305 \uC7AC\uBD80\uD305\uC5D0 \uC2E4\uD328\uD588\uC2B5\uB2C8\uB2E4.") $errDet2
-   }
+  & $ui.AppendLog ((U "1\uD68C\uC131 USB \uBD80\uD305 \uB4F1\uB85D \uC2E4\uD328 ") + $result.Error)
+  if ($result.UnsafeToReboot) {
+   Invoke-GuiErrorReportPrompt $ui (U "USB \uBD80\uD305 \uB4F1\uB85D \uC624\uB958") (U "\uD38C\uC6E8\uC5B4 \uBD80\uD305 \uBCC0\uC218\uB97C \uAC80\uC99D\uD558\uC9C0 \uBABB\uD574 \uC7AC\uBD80\uD305\uC744 \uC911\uB2E8\uD588\uC2B5\uB2C8\uB2E4.") $result.Error
+   return
   }
+  $fallbackMsg = (U "USB \uBD80\uD305 \uD56D\uBAA9\uC744 \uB4F1\uB85D\uD558\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4.") + "`r`n" + (U "Windows \uACE0\uAE09 \uBD80\uD305\uC5D0\uC11C \uC7A5\uCE58 \uC0AC\uC6A9 \uBA54\uB274\uB85C \uC774\uB3D9\uD560\uAE4C\uC694?")
+  $fallback = [System.Windows.Forms.MessageBox]::Show($ui.Form, $fallbackMsg, (U "\uACE0\uAE09 \uBD80\uD305 \uC804\uD658 \uC548\uB0B4"), [System.Windows.Forms.MessageBoxButtons]::YesNo, [System.Windows.Forms.MessageBoxIcon]::Warning)
+  if ($fallback -ne [System.Windows.Forms.DialogResult]::Yes) { return }
+  $reboot = Invoke-SafeRebootCore "/r /o /f /t 0"
+  if ($reboot.Success) { $ui.Form.Close(); return }
+  $err = "shutdown /r /o /f /t 0 ExitCode=" + $reboot.ExitCode + " " + $reboot.Output
+  Invoke-GuiErrorReportPrompt $ui (U "\uC7AC\uBD80\uD305 \uC624\uB958") (U "\uACE0\uAE09 \uBD80\uD305\uC73C\uB85C \uC7AC\uBD80\uD305\uD558\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4.") $err
  }.GetNewClosure())
 
  # STEP 2: Windows Advanced Boot

@@ -6,6 +6,9 @@
 # Attach OsSummary & DisplayVendor onto OneClick Get-SystemInfo result for GUI/meta header
 function Add-SidSystemDisplayProperties($sysInfo) {
  if (-not $sysInfo) { return $null }
+ if ($sysInfo.AssetCode -eq "S8" -and $sysInfo.ModelName -eq "Samsung Desktop (S8)") {
+  $sysInfo.ModelName = "Samsung DB400T8A (S8)"
+ }
  if (-not $sysInfo.PSObject.Properties["OsSummary"] -or [string]::IsNullOrWhiteSpace([string]$sysInfo.OsSummary)) {
   $osSummary = "Windows"
   try {
@@ -38,6 +41,63 @@ function Add-SidSystemDisplayProperties($sysInfo) {
   Add-Member -InputObject $sysInfo -NotePropertyName DisplayVendor -NotePropertyValue $displayVendor -Force
  }
  return $sysInfo
+}
+
+# Keep SID's vendor Secure Boot cross-check while using the engine's API and registry verdict.
+function Resolve-SidSecureBootCrossCheck([string]$apiSignal, [string]$regSignal, [string]$wmiSignal, [bool]$isLegacyMode = $false) {
+ $result = Resolve-SecureBootCrossCheck $apiSignal $regSignal $isLegacyMode
+ if ($wmiSignal -notin @("On", "Off")) { return $result }
+
+ $result.Signals += "Vendor WMI SecureBoot = $wmiSignal"
+ if ($result.State -eq "Conflict" -or ($result.State -in @("On", "Off") -and $result.State -ne $wmiSignal)) {
+  $result.State = "Conflict"
+  $result.Confidence = "Conflict"
+ } else {
+  $result.Confidence = if ($result.State -eq $wmiSignal -and $result.Confidence -ne "LegacyNotSupported") { "CrossConfirmed" } else { "SingleSource" }
+  $result.State = $wmiSignal
+ }
+ $result.IsOnOrRisk = $result.State -in @("On", "Conflict")
+ return $result
+}
+
+function Add-SidBiosDiagnosticSignals($diag, $sysInfo) {
+ $apiSignal = "Unavailable"
+ $regSignal = "Unavailable"
+ $vendorRows = @(foreach ($line in $diag.Evidence) {
+  if ($line -match '^SecureBoot: Confirm-SecureBootUEFI = (.+)$') { $apiSignal = $matches[1] }
+  elseif ($line -match '^SecureBoot: Registry UEFISecureBootEnabled = (.+)$') { $regSignal = $matches[1] }
+  elseif ($line -match '^(?:HP Secure Boot(?: \(Compound\))?|HP Legacy Support|Dell SecureBoot|Lenovo SecureBoot): (.+?) = (.+)$') {
+   $name = $matches[1]
+   $value = $matches[2]
+   [PSCustomObject]@{ Name = $name; CurrentValue = $value; CurrentSetting = "$name,$value" }
+  }
+ })
+ # Reuse the engine's OEM parsers on the settings already captured in the report.
+ $oem = if ($vendorRows.Count) {
+  if ($sysInfo.Vendor -eq "HP") { Resolve-HpBiosDiagnostics $vendorRows }
+  elseif ($sysInfo.Vendor -eq "Dell") { Resolve-DellBiosDiagnostics $vendorRows }
+  elseif ($sysInfo.HintVendor -eq "Lenovo") { Resolve-LenovoBiosDiagnostics $vendorRows }
+ }
+ $secure = Resolve-SidSecureBootCrossCheck $apiSignal $regSignal $oem.SecureBootWmi ($diag.BootMode.Mode -eq "Legacy")
+ $diag.SecureBootState = $secure.State
+ $diag.SecureBootConfidence = $secure.Confidence
+ $diag.SecureBoot = $secure.IsOnOrRisk
+ $diag.HasSignalConflict = $diag.HasSignalConflict -or $secure.State -eq "Conflict"
+ $signals = @($secure.Signals)
+ if ($diag.BootMode.IsUefi) {
+  try {
+   $dg = Get-CimInstance -Namespace "root\Microsoft\Windows\DeviceGuard" -ClassName "Win32_DeviceGuard" -ErrorAction Stop | Select-Object -First 1
+   if ($dg.AvailableSecurityProperties) {
+    $signals += "Win32_DeviceGuard Secure Boot available = " + ($dg.AvailableSecurityProperties -contains 2)
+   }
+  } catch {}
+ }
+ Add-Member -InputObject $diag -NotePropertyName SecureBootSignals -NotePropertyValue $signals -Force
+ $diag.Evidence = @($diag.Evidence | Where-Object { $_ -notlike "SecureBoot:*" }) + @($signals | ForEach-Object { "SecureBoot: " + $_ })
+ try {
+  $fastStartup = (Get-ItemProperty -LiteralPath "HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Power" -Name HiberbootEnabled -ErrorAction Stop).HiberbootEnabled -eq 1
+  $diag.Evidence += "Windows Fast Startup (HiberbootEnabled) = $fastStartup"
+ } catch {}
 }
 
 # Concise Korean/English boot media type label from OneClick BootMediaProfile
@@ -165,9 +225,9 @@ function Get-PreSidGuidance($sysInfo, $efiRep, $diag, $usbInfo, [array]$matchedE
   }
  }
 
- $primaryUsb = $usbInfo.PhysicalUsbList | Select-Object -First 1
+ $primaryUsb = if ($decision.TargetUsb) { $decision.TargetUsb } else { $usbInfo.PhysicalUsbList | Select-Object -First 1 }
  $mediaName = Format-UsbBootMediaProfileLabel $primaryUsb
- $isVentoyUsb = ($null -ne $usbInfo.PSObject.Properties["IsVentoy"] -and [bool]$usbInfo.IsVentoy) -or (($matchedEntries | Where-Object { [string]$_.Description -match "(?i)Ventoy" }).Count -gt 0)
+ $isVentoyUsb = [bool]$primaryUsb.IsVentoy
  $ventoySignedOk = ($primaryUsb -and $primaryUsb.PSObject.Properties["IsVentoy"] -and [bool]$primaryUsb.IsVentoy -and
                     $primaryUsb.PSObject.Properties["SecureBootSignStatus"] -and $primaryUsb.SecureBootSignStatus -eq "SignedUefiCa" -and
                     $primaryUsb.PSObject.Properties["VentoySecureBootMarkers"] -and [bool]$primaryUsb.VentoySecureBootMarkers -and
