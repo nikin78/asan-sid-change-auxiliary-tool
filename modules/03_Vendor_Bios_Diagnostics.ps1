@@ -1002,6 +1002,7 @@ function Format-BiosCrossCheckReport($sysInfo, $diag, $usbInfo, [array]$matchedE
  [void]$sb.AppendLine((U " [BIOS \uAD50\uCC28 \uAC80\uC99D \uC0C1\uC138 \uBCF4\uACE0\uC11C]"))
  [void]$sb.AppendLine("==================================================================")
  [void]$sb.AppendLine(("Tool Version : v" + $script:ToolVersion + " (build " + $script:BuildDate + " / " + $script:BuildCommit + ")"))
+ [void]$sb.AppendLine(("Engine       : OneClick Engine v" + $script:OneClickEngineVersion))
  $codeSuffix = if ($sysInfo.PSObject.Properties["AssetCode"] -and $sysInfo.AssetCode) { " (Code: " + $sysInfo.AssetCode + ")" } else { "" }
  $venTag = if ($sysInfo.Vendor -ne "Standard") { $sysInfo.Vendor } elseif ($sysInfo.PSObject.Properties["HintVendor"] -and $sysInfo.HintVendor) { $sysInfo.HintVendor } else { "Standard" }
  [void]$sb.AppendLine(("System       : [" + $venTag + "] " + $sysInfo.ModelName + $codeSuffix))

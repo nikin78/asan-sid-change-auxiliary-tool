@@ -1005,7 +1005,7 @@ function New-SidAuxMainForm($sysInfo, [bool]$autoPopulate = $true) {
  $lblAppSub.ForeColor = $theme.HeaderSubFg
  $lblAppSub.AutoSize = $true
  $lblAppSub.Location = New-Object System.Drawing.Point(51, 24)
- $toolTip.SetToolTip($lblAppSub, ("Build " + $buildMeta + " / " + $script:BuildCommit))
+ $toolTip.SetToolTip($lblAppSub, ("Build " + $buildMeta + " / " + $script:BuildCommit + " | OneClick Engine v" + $script:OneClickEngineVersion))
 
  $brandLeft.Controls.Add($picLogo)
  $brandLeft.Controls.Add($lblAppTitle)
