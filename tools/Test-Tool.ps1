@@ -806,7 +806,12 @@ Assert-Eq $dellD8Res.UsbState "Enabled" "Dell AttributeValue='EnableUsbBoot' par
 Assert-Eq $dellD8Res.SecureBootWmi "Off" "Dell SecBoot='Disabled' parsed as Off"
 
 & {
-    function Get-CimInstance { [PSCustomObject]@{ AvailableSecurityProperties = @(1, 2) } }
+    function Get-CimInstance {
+        [System.Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidOverwritingBuiltInCmdlets', '', Justification = 'Child-scope mock isolates the Device Guard query from the host.')]
+        param()
+
+        [PSCustomObject]@{ AvailableSecurityProperties = @(1, 2) }
+    }
     $bios = [PSCustomObject]@{
         BootMode = [PSCustomObject]@{ Mode = "UEFI"; IsUefi = $true }
         SecureBoot = $false; SecureBootState = "Off"; SecureBootConfidence = "SingleSource"; HasSignalConflict = $false
@@ -1127,7 +1132,12 @@ try {
             if ($path -eq ($env:SystemDrive + "\")) { return 0 }
             if ($path -eq "\Device\HarddiskVolume2") { return 1 }
         }
-        function Get-ItemProperty { [PSCustomObject]@{ SystemPartition = "\Device\HarddiskVolume2" } }
+        function Get-ItemProperty {
+            [System.Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidOverwritingBuiltInCmdlets', '', Justification = 'Child-scope mock provides the synthetic EFI system partition.')]
+            param()
+
+            [PSCustomObject]@{ SystemPartition = "\Device\HarddiskVolume2" }
+        }
         function Get-UsbPnpDiskLookup { @{} }
         function Get-PartitionBootloaderProbeState([int]$diskNum) {
             if ($diskNum -ne 2) { throw "Protected disk $diskNum was probed" }
