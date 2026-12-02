@@ -29,11 +29,9 @@ $script:ToolVersion = "__TOOL_VERSION__"
 $script:BuildDate = "__BUILD_DATE__"
 $script:BuildCommit = "__BUILD_COMMIT__"
 $script:OneClickEngineVersion = "__ONECLICK_ENGINE_VERSION__"
-if ($env:SID_TOOL_STAGED -eq "1") { $env:ONECLICK_STAGED = "1" }
-$gptEfiGuid = "{c12a7328-f81f-11d2-ba4b-00a0c93ec93b}"
-$gptRecoveryGuid = "{de94bba4-06d1-4d40-a16a-bfd50179d6ac}"
-$gptMsrGuid = "{e3c9e316-0b5c-4db8-817d-f92df00215ae}"
-$mbrEfiFatTypes = @(1, 4, 6, 11, 12, 14, 17, 18, 20, 22, 23, 27, 28, 30, 39, 239)
+# The bundled engine supplies U, Invoke-NativeOem, and Parse-BcdFirmwareLines.
+# Pass SID launcher staging state to the engine's SELF_PATH resolver.
+$env:ONECLICK_STAGED = $env:SID_TOOL_STAGED
 
 # Safe reboot wrapper for Console TUI: checks exit code so reboot errors are never hidden
 function Invoke-SafeReboot([string]$shutdownArgs, [string]$targetLabel = "") {
