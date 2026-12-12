@@ -1,5 +1,9 @@
-using System;
+﻿using System;
+using System.Runtime.CompilerServices;
+using System.Windows.Forms;
+using AsanSidChangeTool.Models;
 using AsanSidChangeTool.Services;
+using AsanSidChangeTool.UI;
 using OneClickUsbBoot.Core.Models;
 
 namespace AsanSidChangeTool
@@ -9,30 +13,62 @@ namespace AsanSidChangeTool
         [STAThread]
         private static int Main(string[] args)
         {
-            if (args != null)
+            Func<string, bool> has = flag => Array.Exists(args, a => string.Equals(a, flag, StringComparison.OrdinalIgnoreCase));
+            if (has("--version") || has("-v"))
             {
-                for (int i = 0; i < args.Length; i++)
-                {
-                    string a = (args[i] ?? "").Trim();
-                    if (string.Equals(a, "--version", StringComparison.OrdinalIgnoreCase) ||
-                        string.Equals(a, "-v", StringComparison.OrdinalIgnoreCase))
-                    {
-                        Console.WriteLine("AsanSidChangeTool v3.0.0 (OneClickUsbBoot.Core v" + BootConstants.EngineVersion + ")");
-                        return 0;
-                    }
-                }
-            }
-
-            // 2-1단계 시작 처리만 연결한다. 버전 조회 시에는 실행하지 않는다.
-            try
-            {
-                new SidUsbBootAdapterService().EnsureStartupRamdiskCleanupOnce();
+                Console.WriteLine("AsanSidChangeTool v" + SidToolConstants.ToolVersion + " (OneClickUsbBoot.Core v" + BootConstants.EngineVersion + ")");
                 return 0;
             }
-            catch (Exception ex)
+            bool smoke = has("--smoke-exit");
+            bool recovery = has("--winpe-recovery") || string.Equals(
+                (Environment.GetEnvironmentVariable("SystemDrive") ?? "").TrimEnd('\\'), "X:", StringComparison.OrdinalIgnoreCase);
+            AppDomain.CurrentDomain.UnhandledException += delegate(object sender, UnhandledExceptionEventArgs e) {
+                new AutoDiagnosticService().CaptureExceptionAndSave("전역 예외", e.ExceptionObject as Exception, "", "");
+            };
+            if (!has("--cli"))
             {
-                new AutoDiagnosticService().CaptureExceptionAndSave("STARTUP", ex, "", "");
-                return 1;
+                bool shown = false;
+                try { return RunGui(recovery, smoke, () => shown = true); }
+                catch (Exception ex)
+                {
+                    new AutoDiagnosticService().CaptureExceptionAndSave("WinForms", ex, "", "");
+                    if (shown || smoke) return 1;
+                }
+            }
+            return smoke ? 1 : ConsoleFallback.Run(recovery);
+        }
+
+        // WinForms가 없는 PE에서도 콘솔 진입점은 별도로 JIT 컴파일한다.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static int RunGui(bool recovery, bool smoke, Action shown)
+        {
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+            Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+            var ops = new Operations(new AutoDiagnosticService());
+            using (ToolForm form = recovery ? (ToolForm)new WinPeRecoveryForm(ops) : new MainForm(ops))
+            {
+                bool initialized = false;
+                Exception startupFailure = null;
+                form.Smoke = smoke;
+                form.Shown += delegate {
+                    initialized = true;
+                    shown();
+                    if (smoke) form.Close();
+                };
+                Application.ThreadException += delegate(object sender, System.Threading.ThreadExceptionEventArgs e) {
+                    if (!initialized)
+                    {
+                        startupFailure = e.Exception;
+                        form.Close();
+                        return;
+                    }
+                    form.Failure("화면 오류", e.Exception);
+                    if (smoke) { Environment.ExitCode = 1; form.Close(); }
+                };
+                Application.Run(form);
+                if (startupFailure != null) throw new InvalidOperationException("화면 초기화 실패", startupFailure);
+                return initialized ? Environment.ExitCode : 1;
             }
         }
     }

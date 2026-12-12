@@ -917,6 +917,7 @@ namespace AsanSidChangeTool.Tests
 
     internal static class TestRunnerProgram
     {
+        [STAThread]
         private static int Main()
         {
             try { Console.OutputEncoding = new UTF8Encoding(false); } catch { }

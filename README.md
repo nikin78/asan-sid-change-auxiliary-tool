@@ -1,43 +1,52 @@
-# SID 변경 보조 도구
+# SID 변경 사전·사후 보조 도구
 
-Windows SID 변경 전 내장 부트로더 충돌을 정리하고 WinPE USB로 부팅한다. 변경 후 프린터 스풀러를 초기화한다.
+![지원 환경](https://img.shields.io/badge/Windows_10%2F11_·_WinPE-.NET_Framework_4.8-005658)
+[![MIT License](https://img.shields.io/badge/License-MIT-006769)](LICENSE)
+[![Latest Release](https://img.shields.io/github/v/release/nikin78/asan-sid-change-auxiliary-tool?label=Latest%20Release)](https://github.com/nikin78/asan-sid-change-auxiliary-tool/releases/latest)
 
-[![최신 릴리스](https://img.shields.io/github/v/release/nikin78/asan-sid-change-auxiliary-tool?label=release)](https://github.com/nikin78/asan-sid-change-auxiliary-tool/releases/latest) [![MIT License](https://img.shields.io/badge/license-MIT-blue)](LICENSE) ![Windows 10/11 · WinPE](https://img.shields.io/badge/Windows-10%2F11%20%7C%20WinPE-0078D4)
+SID 변경 전에는 보조 디스크의 부팅 충돌을 점검하고 WinPE 부팅을 준비합니다.
+변경 후에는 인쇄 대기열과 Spooler 서비스를 복구합니다. SID 변경 자체는 별도 도구에서 수행합니다.
+
+![v3.0.0 사전 작업, 사후 작업 및 WinPE 비상 복구 예시](docs/images/gui_overview.svg)
 
 ```mermaid
-flowchart LR
-    A["STEP 1 내장 부트로더 충돌 정리"] --> B["STEP 2 부팅 USB 재부팅 (OneClick 엔진)"]
-    B --> C["WinPE SID 변경"] --> D["사후 프린터 스풀러 초기화"]
+flowchart TD
+    A{실행 환경} -->|Windows| B{작업 선택}
+    B -->|사전| C{STEP 1 내장 디스크 점검}
+    C -->|충돌| D[정리 후 재점검 또는 IGNORE 확인]
+    D -->|정리| C
+    D -->|위험 확인| E[STEP 2 USB와 부팅 방식 선택]
+    C -->|충돌 없음| E
+    C -->|분리 부팅 또는 위치 불명| F[자동 작업 차단 및 수동 확인]
+    E --> G[확인 후 재부팅]
+    B -->|사후| H[대기열 정리 및 Spooler 재검증]
+    A -->|WinPE| I[내장 디스크 비상 복구]
 ```
 
 ## 빠른 시작
 
-`SID_Change_Aux_Tool.bat`을 내려받아 더블클릭하고 관리자 권한 요청을 승인한다. [최신 릴리스](https://github.com/nikin78/asan-sid-change-auxiliary-tool/releases/latest)
+1. C# 빌드의 `SID_Change_Aux_Tool_v{VERSION}.exe`와 `SHA256SUMS.txt`를 준비합니다. 아래 해시를 해당 파일의 기록과 대조합니다.
+2. 관리자 권한으로 단일 EXE를 실행합니다. 읽기 전용 USB나 공유 폴더에서 실행할 수 있으며 기본 화면에는 콘솔이 열리지 않습니다.
+3. **사전 작업** 또는 **사후 작업**을 선택합니다. F5로 현재 화면을 갱신합니다.
 
-읽기 전용 USB에서 실행할 수 있으며 원본 USB에 쓰지 않는다. 공유폴더·네트워크 드라이브에서는 더블클릭으로 실행해 로컬 스테이징을 사용한다.
+```powershell
+Get-FileHash .\SID_Change_Aux_Tool_v*.exe -Algorithm SHA256
+```
 
-## 1. STEP 1 내장 부트로더 충돌 정리
+## 작업별 동작
 
-보조 디스크에 잔존 EFI 또는 MBR 충돌이 표시되면 **잔존 부트로더 정리**를 실행한다. 분리 부팅 경고가 뜨면 디스크 구성을 먼저 확인한다.
+- **사전 작업**에서 보조 내장 디스크의 GPT EFI와 활성 MBR을 검사합니다. 정리는 이름에 `_OLD`를 붙이고 대상 MBR을 비활성화합니다. 분리 부팅은 우회할 수 없습니다.
+- **USB 부팅**에는 OneClick v2.0.0 Core를 사용합니다. Ventoy는 UEFI 직접 부팅 가능 여부를 확인합니다. 표준 WinPE는 `sources\boot.wim`이 있으면 C: RAMDISK를 선택할 수 있습니다.
+- **사후 작업**은 USB 없이도 가능합니다. 호스트와 클라이언트에서 대기 중인 인쇄 작업을 지우고 Spooler를 재시작합니다. 프린터, 드라이버, 공유 설정은 유지합니다.
+- **WinPE 비상 복구**는 시스템 드라이브가 `X:`이면 열립니다. 보호되지 않은 내장 부트로더를 전환하거나 Windows 원본과 대상 EFI 파티션을 선택해 `bcdboot`로 복구합니다.
 
-![STEP 1 내장 디스크 EFI 충돌 감지](docs/images/02_pre_sid_conflict.png)
+`--winpe-recovery`는 일반 Windows에서 읽기 전용 미리 보기를 엽니다. `--cli` 또는 화면 초기화 실패 시 콘솔을 사용합니다.
+WinPE에도 .NET Framework 4.8 호환 실행 환경이 필요합니다.
 
-## 2. STEP 2 부팅 USB 선택
+오류 로그는 `%LOCALAPPDATA%\AsanSidChangeTool\Logs`에 저장됩니다.
+**진단 리포트**는 마스킹한 내용을 파일로 저장하고 클립보드에 복사합니다. 외부 전달 전 내용을 확인하세요.
 
-WinPE 또는 Ventoy USB를 선택하고 **선택한 USB로 재부팅**을 누른다. 직접 부팅이 제한되면 **고급 부팅으로 이동**의 **장치 사용**에서 USB를 선택한다.
-
-![STEP 2 USB 부팅 준비 완료](docs/images/01_pre_sid_ready.png)
-
-## 3. Windows 복귀 후 프린터 스풀러 초기화
-
-WinPE에서 SID 변경을 마치고 Windows로 돌아온 뒤 **SID 변경 후 프린터 복구**에서 **프린터 스풀러 초기화**를 실행한다. 프린터 공유 PC와 클라이언트에서 각각 실행한다.
-
-![사후 프린터 스풀러 초기화 화면](docs/images/03_post_sid_spooler.png)
-
-**WinPE 비상 복구** · Windows가 부팅되지 않으면 WinPE에서 같은 BAT를 실행한다.<br>
-비상 복구 창에서 대상 디스크를 확인하고 **선택 디스크 전환**으로 백업된 부트로더를 복구한다.
-
-## BIOS · 부팅 메뉴
+## BIOS 단축키
 
 | 제조사 | BIOS 설정 | 1회 부팅 메뉴 |
 | --- | --- | --- |
@@ -45,25 +54,27 @@ WinPE에서 SID 변경을 마치고 Windows로 돌아온 뒤 **SID 변경 후 �
 | Dell | `F2` | `F12` ([Dell](https://www.dell.com/support/kbdoc/en-us/000126121/access-uefi-bios-system-setup-from-windows-on-your-dell-system)) |
 | 삼성 데스크톱 | `F2` | `F10` · 구형 `Esc` ([삼성전자서비스](https://www.samsungsvc.co.kr/solution/34402)) |
 | Lenovo ThinkCentre | `F1` | `F12` ([BIOS](https://support.lenovo.com/us/en/solutions/ht500217) · [부팅 메뉴](https://support.lenovo.com/us/en/solutions/ht104668)) |
-| ASUS 메인보드 | `Del` / `F2` | `F8` ([ASUS](https://www.asus.com/microsite/2013/mb/8series_motherboards/book/book_2/diy_guide.pdf#page=20)) |
 
-## 요구 환경 · 빌드
+## 빌드 및 테스트
 
-- Windows 10/11 또는 PowerShell 5.1을 포함한 WinPE. 1회성 직접 USB 부팅은 UEFI에서 지원한다.
-- SHA-256은 릴리스의 `SHA256SUMS.txt`와 비교한다. `Get-FileHash .\SID_Change_Aux_Tool.bat -Algorithm SHA256`
-- 빌드 시 OneClick v1.2.0 엔진을 배포 BAT에 포함한다. BAT 한 파일로 오프라인 실행할 수 있다. [oneclick-usb-booting-helper](https://github.com/nikin78/oneclick-usb-booting-helper)
+Windows PowerShell 5.1에서 저장소 루트를 기준으로 실행합니다. 빌드 결과와 해시 목록은 `dist\`에 생성됩니다.
 
 ```powershell
-git clone --recursive https://github.com/nikin78/asan-sid-change-auxiliary-tool.git
-cd asan-sid-change-auxiliary-tool
-powershell -NoProfile -ExecutionPolicy Bypass -File tools\Build-Tool.ps1
-powershell -STA -NoProfile -ExecutionPolicy Bypass -File tools\Test-Tool.ps1
+git submodule update --init --recursive
+.\tools\Build-Tool.ps1
+.\tools\Build-Tool.ps1 -VerifyOnly
+& "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\MSBuild.exe" .\tests\AsanSidChangeTool.Tests\AsanSidChangeTool.Tests.csproj /p:Configuration=Release
+.\tests\AsanSidChangeTool.Tests\bin\Release\AsanSidChangeTool.Tests.exe
+$exe = ".\dist\SID_Change_Aux_Tool_v$((Get-Content VERSION -Raw).Trim()).exe"
+(Start-Process $exe -ArgumentList '--smoke-exit' -Wait -PassThru).ExitCode
+(Start-Process $exe -ArgumentList '--winpe-recovery','--smoke-exit' -Wait -PassThru).ExitCode
 ```
 
-## 주의사항 · 제보
+스모크는 창이 표시되면 장치 조회와 시작 시 RAMDISK 정리를 건너뛰고 종료합니다. 성공 코드는 0입니다.
 
-정리는 보조 디스크의 부트로더 이름과 MBR 활성 플래그를 변경한다. USB 1회 부팅과 Windows 부팅 우선순위 설정은 NVRAM에 반영된다.<br>
-스풀러 초기화는 서비스를 재시작하고 대기 중인 인쇄 작업을 삭제한다. 소프트웨어는 보증 없이 AS-IS로 제공한다.
+## 주의사항 및 라이선스
 
-버그 제보에는 **진단 리포트**에서 저장한 파일을 첨부한다. [GitHub Issues](https://github.com/nikin78/asan-sid-change-auxiliary-tool/issues)<br>
-[변경 이력](CHANGELOG.md) · [설계 문서](docs/DIRECTION_AND_DECISIONS.md) · [MIT 라이선스](LICENSE)
+부팅 구성을 변경하기 전에 데이터를 백업하고 복구 매체와 대상 디스크를 확인하세요.
+재부팅 전 작업을 저장하세요. 스풀러 초기화로 삭제된 인쇄 작업은 복구할 수 없습니다.
+
+[MIT License](LICENSE) 조건에 따라 보증 없이 현 상태 그대로(AS-IS) 제공합니다.

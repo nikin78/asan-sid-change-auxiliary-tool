@@ -140,7 +140,7 @@ namespace AsanSidChangeTool.Services
             _diagnostics = diagnostics;
         }
 
-        private static bool Step1Locked(InternalBootloaderReport report, string riskConfirmation)
+        internal static bool Step1Locked(InternalBootloaderReport report, string riskConfirmation)
         {
             return report == null || report.Inventory == null || report.IsWinPE || report.SplitBoot ||
                 !report.BootDisk.HasValue || !report.SysDisk.HasValue || report.BootDisk != report.SysDisk ||

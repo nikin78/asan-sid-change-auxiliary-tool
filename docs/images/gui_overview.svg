@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1140 620" role="img" aria-labelledby="title desc">
+  <title id="title">SID 변경 보조 도구 v3.0.0</title>
+  <desc id="desc">사전 작업에서 USB 부팅을 준비하고 사후 작업에서 프린터를 복구합니다. WinPE에서는 별도 비상 복구 창을 표시합니다.</desc>
+  <style>
+    text{font:16px 'Malgun Gothic','Noto Sans KR',sans-serif;fill:#254648}
+    .title{font-size:19px;font-weight:700}
+    .white{fill:white;font-weight:700}
+    .muted{fill:#496568;font-size:15px}
+    .teal{fill:#006769;font-weight:700}
+    .card{fill:#fff;stroke:#c3d7d8}
+    .bar{fill:#005658}
+    .action{fill:#006769}
+    .soft{fill:#e2f4ef}
+    .off{fill:#f6f8f8;stroke:#839699;stroke-dasharray:3 3}
+  </style>
+  <rect width="1140" height="620" fill="#edf4f4" rx="14"/>
+  <g transform="translate(22 22)">
+    <rect class="card" x="0" y="0" width="592" height="576" rx="5"/>
+    <rect class="bar" x="0" y="0" width="592" height="56" rx="5"/>
+    <text x="62" y="35" class="white">DEMO-PC　·　Windows 11　　[ UEFI ]</text>
+    <text x="458" y="35" class="white">새로고침　F5</text>
+    <rect class="action" x="18" y="76" width="272" height="42" rx="5"/>
+    <text x="110" y="103" class="white">1. 사전 작업</text>
+    <rect class="card" x="300" y="76" width="274" height="42" rx="5"/>
+    <text x="393" y="103">2. 사후 작업</text>
+    <text x="22" y="159" class="title">STEP 1　내장 디스크 점검</text>
+    <rect class="soft" x="311" y="134" width="263" height="35" rx="5"/>
+    <text x="329" y="157" class="teal">충돌 없음 · STEP 2 진행 가능</text>
+    <text x="22" y="201">디스크 0　　 GPT EFI　　 현재 Windows 보호됨</text>
+    <rect class="off" x="22" y="219" width="325" height="38" rx="5"/>
+    <text x="40" y="244" class="muted">잔존 부트로더 정리 (EFI → EFI_OLD)</text>
+    <rect class="soft" x="20" y="280" width="552" height="1" rx="5"/>
+    <text x="22" y="316" class="title">STEP 2　WinPE / Ventoy USB 선택</text>
+    <rect class="soft" x="18" y="332" width="556" height="40" rx="5"/>
+    <text x="30" y="358" class="teal">디스크 1　 [WinPE]　 [실행 중인 USB]　 [C: RAMDISK 가능]</text>
+    <text x="30" y="400">디스크 2　 [Ventoy]　[UEFI 직접]</text>
+    <text x="24" y="439">☑　BIOS 제한 우회: C: RAMDISK 고속 부팅 사용　[권장]</text>
+    <rect class="action" x="20" y="465" width="211" height="42" rx="5"/>
+    <text x="39" y="492" class="white">선택한 USB로 재부팅</text>
+    <text x="247" y="492" class="teal">USB 다시 찾기　 고급 부팅　 BIOS 셋업</text>
+    <rect class="soft" x="0" y="525" width="590" height="1" rx="5"/>
+    <text x="22" y="556" class="muted">실행 로그　　 진단 리포트</text>
+    <text x="494" y="556" class="muted">v3.0.0</text>
+    <path fill="white" d="M28 16h8v8h8v8h-8v8h-8v-8h-8v-8h8z"/>
+    <circle fill="#f68b1f" cx="43" cy="18" r="5"/>
+  </g>
+  <g transform="translate(634 22)">
+    <rect class="card" x="0" y="0" width="484" height="276" rx="5"/>
+    <rect class="bar" x="0" y="0" width="484" height="56" rx="5"/>
+    <text x="62" y="35" class="white">DEMO-PC　·　Windows 11　　[ UEFI ]</text>
+    <text x="84" y="90">1. 사전 작업</text>
+    <rect class="action" x="242" y="64" width="224" height="38" rx="5"/>
+    <text x="311" y="90" class="white">2. 사후 작업</text>
+    <text x="22" y="135" class="teal">공유 프린터 호스트 PC　 ·　 Spooler 실행 중</text>
+    <text x="22" y="173">[공유]　예시 프린터 A</text>
+    <text x="22" y="200">[설치]　예시 프린터 B</text>
+    <rect class="action" x="20" y="218" width="251" height="40" rx="5"/>
+    <text x="40" y="244" class="white">프린터 스풀러 초기화 실행</text>
+    <path fill="white" d="M28 16h8v8h8v8h-8v8h-8v-8h-8v-8h8z"/>
+    <circle fill="#f68b1f" cx="43" cy="18" r="5"/>
+  </g>
+  <g transform="translate(634 316)">
+    <rect class="card" x="0" y="0" width="484" height="282" rx="5"/>
+    <rect class="bar" x="0" y="0" width="484" height="56" rx="5"/>
+    <text x="62" y="35" class="white">WinPE 비상 복구</text>
+    <text x="22" y="85" class="muted">USB와 X: 매체는 보호됩니다.</text>
+    <rect class="soft" x="18" y="100" width="448" height="38" rx="5"/>
+    <text x="30" y="125" class="teal">디스크 1　 EFI_OLD　 ·　 복구 가능</text>
+    <text x="30" y="163">디스크 2　 MBR　　　·　 활성</text>
+    <text x="22" y="202">Windows 원본　　W:\Windows</text>
+    <rect class="action" x="18" y="222" width="270" height="41" rx="5"/>
+    <text x="31" y="249" class="white">선택 디스크 부트로더 복구/전환</text>
+    <text x="312" y="249" class="teal">bcdboot 복구</text>
+    <path fill="white" d="M28 16h8v8h8v8h-8v8h-8v-8h-8v-8h8z"/>
+    <circle fill="#f68b1f" cx="43" cy="18" r="5"/>
+  </g>
+</svg>

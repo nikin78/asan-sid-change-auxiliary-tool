@@ -96,6 +96,7 @@ namespace AsanSidChangeTool.Services
     /// </summary>
     public sealed class AutoDiagnosticService
     {
+        internal event Action<DiagnosticReportSaveResult> FailureSaved;
         private const int DefaultMaxLogEntries = 500;
 
         private static readonly Regex JsonSecretRegex = new Regex(
@@ -269,7 +270,7 @@ namespace AsanSidChangeTool.Services
             string opName = string.IsNullOrWhiteSpace(context.OperationName) ? "UnknownOperation" : MaskSensitiveText(context.OperationName.Trim());
             string stepCtx = string.IsNullOrWhiteSpace(context.StepContext) ? "-" : MaskSensitiveText(context.StepContext.Trim());
             string compName = string.IsNullOrWhiteSpace(context.ComputerName)
-                ? (Environment.GetEnvironmentVariable("COMPUTERNAME") ?? "UNKNOWN-PC")
+                ? "[PC]"
                 : MaskSensitiveText(context.ComputerName.Trim());
             string osSum = string.IsNullOrWhiteSpace(context.OsSummary) ? Environment.OSVersion.VersionString : MaskSensitiveText(context.OsSummary.Trim());
             string venMod = string.IsNullOrWhiteSpace(context.VendorModel) ? "-" : MaskSensitiveText(context.VendorModel.Trim());
@@ -356,6 +357,14 @@ namespace AsanSidChangeTool.Services
                 : (context.Exception != null ? context.Exception.Message : "Failure");
             AppendLog("ERROR", string.IsNullOrWhiteSpace(context.OperationName) ? "DIAG" : context.OperationName, errMsg);
 
+            var result = SaveReport(context);
+            var handler = FailureSaved;
+            if (handler != null) handler(result);
+            return result;
+        }
+
+        public DiagnosticReportSaveResult SaveReport(DiagnosticContext context)
+        {
             DateTime now = _clock();
             string maskedReport = BuildMaskedReportText(context);
             DiagnosticReportSaveResult res = new DiagnosticReportSaveResult();
