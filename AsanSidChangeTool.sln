@@ -1,0 +1,27 @@
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio 15
+VisualStudioVersion = 15.0.28307.1000
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "AsanSidChangeTool", "src\AsanSidChangeTool\AsanSidChangeTool.csproj", "{5A34E711-8B14-4C95-A93D-6E02D9F14301}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "AsanSidChangeTool.Tests", "tests\AsanSidChangeTool.Tests\AsanSidChangeTool.Tests.csproj", "{5A34E711-8B14-4C95-A93D-6E02D9F14302}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|AnyCPU = Debug|AnyCPU
+		Release|AnyCPU = Release|AnyCPU
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{5A34E711-8B14-4C95-A93D-6E02D9F14301}.Debug|AnyCPU.ActiveCfg = Debug|AnyCPU
+		{5A34E711-8B14-4C95-A93D-6E02D9F14301}.Debug|AnyCPU.Build.0 = Debug|AnyCPU
+		{5A34E711-8B14-4C95-A93D-6E02D9F14301}.Release|AnyCPU.ActiveCfg = Release|AnyCPU
+		{5A34E711-8B14-4C95-A93D-6E02D9F14301}.Release|AnyCPU.Build.0 = Release|AnyCPU
+		{5A34E711-8B14-4C95-A93D-6E02D9F14302}.Debug|AnyCPU.ActiveCfg = Debug|AnyCPU
+		{5A34E711-8B14-4C95-A93D-6E02D9F14302}.Debug|AnyCPU.Build.0 = Debug|AnyCPU
+		{5A34E711-8B14-4C95-A93D-6E02D9F14302}.Release|AnyCPU.ActiveCfg = Release|AnyCPU
+		{5A34E711-8B14-4C95-A93D-6E02D9F14302}.Release|AnyCPU.Build.0 = Release|AnyCPU
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+EndGlobal

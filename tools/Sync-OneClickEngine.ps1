@@ -1,12 +1,11 @@
-# ==============================================================================
+﻿# ==============================================================================
 # Sync OneClick USB Booting Helper Submodule (vendor/oneclick-usb-booting-helper)
-# Fetches upstream tags/branches, checks out the latest SemVer release tag (or
-# requested ref/branch), validates engine-manifest.json, and guides rebuild.
+# 원격 v2.0.0 태그의 C# Core 원본과 매니페스트를 대조한다.
 # ==============================================================================
 [CmdletBinding()]
 param(
-    [string]$Ref = "",
-    [switch]$FollowMain,
+    [ValidateSet("v2.0.0")]
+    [string]$Ref = "v2.0.0",
     [switch]$Rebuild
 )
 
@@ -33,45 +32,90 @@ if ($dirty.Count -gt 0) {
 }
 
 $prevSha = ([string](& $gitExe -C $subDir rev-parse --short HEAD)).Trim()
-Write-Host "[SYNC] Fetching origin and tags in $subRelPath..." -ForegroundColor Cyan
-& $gitExe -C $subDir fetch origin --tags --prune
-if ($LASTEXITCODE -ne 0) { throw "git fetch failed in $subRelPath" }
-
-$targetRef = $Ref.Trim()
-if (-not $targetRef) {
-    if ($FollowMain) {
-        $targetRef = "origin/main"
-    } else {
-        $tags = @(& $gitExe -C $subDir tag -l "v*" | Where-Object { $_ -match '^v(\d+)\.(\d+)\.(\d+)$' })
-        if ($tags.Count -eq 0) {
-            throw "No SemVer v* tags found in $subRelPath. Pass -FollowMain or -Ref <commit/branch>."
-        }
-        $sortedTags = @($tags | Sort-Object {
-            $v = ($_ -replace '^v', '') -split '\.'
-            [version]::new([int]$v[0], [int]$v[1], [int]$v[2])
-        })
-        $targetRef = [string]$sortedTags[$sortedTags.Count - 1]
-    }
+& $gitExe -C $subDir fetch --no-tags origin "refs/tags/$Ref"
+if ($LASTEXITCODE -ne 0) { throw "원격 태그를 가져올 수 없습니다." }
+$targetRef = $Ref
+$commit = & $gitExe -C $subDir rev-parse 'FETCH_HEAD^{commit}'
+if ($LASTEXITCODE -ne 0 -or $commit -ne "6f8b0bbccdfe470638b1559cfa384799795c81e4") {
+    throw "검증된 OneClick v2.0.0 커밋과 일치하지 않습니다."
 }
-
-& $gitExe -C $subDir checkout $targetRef
-if ($LASTEXITCODE -ne 0) { throw "Failed to checkout '$targetRef' in $subRelPath" }
+& $gitExe -C $subDir checkout --detach $commit
+if ($LASTEXITCODE -ne 0) { throw "서브모듈 체크아웃 실패" }
 
 $newSha = ([string](& $gitExe -C $subDir rev-parse --short HEAD)).Trim()
 $manifestPath = Join-Path $subDir "engine-manifest.json"
 if (-not (Test-Path -LiteralPath $manifestPath)) {
     throw "Missing engine-manifest.json after checkout of '$targetRef'"
 }
-$manifest = Get-Content -LiteralPath $manifestPath -Raw -Encoding ASCII | ConvertFrom-Json
-Write-Host "[SYNC OK] OneClick Engine -> $targetRef ($prevSha -> $newSha) | engineVersion=v$($manifest.engineVersion), apiVersion=$($manifest.apiVersion)" -ForegroundColor Green
+
+$manifest = Get-Content -LiteralPath $manifestPath -Raw -Encoding UTF8 | ConvertFrom-Json
+
+$expectedEngineVersion = "2.0.0"
+
+if ([string]$manifest.engineVersion -cne $expectedEngineVersion) {
+    throw "engine-manifest.json engineVersion mismatch: expected '$expectedEngineVersion', got '$($manifest.engineVersion)'."
+}
+if ([string]$manifest.apiVersion -cne "2.0") {
+    throw "engine-manifest.json apiVersion mismatch: expected '2.0', got '$($manifest.apiVersion)'."
+}
+if ([string]$manifest.coreRoot -cne "src/OneClickUsbBoot.Core") {
+    throw "engine-manifest.json coreRoot mismatch: expected 'src/OneClickUsbBoot.Core', got '$($manifest.coreRoot)'."
+}
+if ([string]$manifest.targetFramework -cne "net48" -or [string]$manifest.language -cne "csharp") {
+    throw "engine-manifest.json targetFramework/language mismatch: expected net48/csharp, got '$($manifest.targetFramework)/$($manifest.language)'."
+}
+
+$coreRootDir = Join-Path $subDir ($manifest.coreRoot -replace '/', '\')
+if (-not (Test-Path -LiteralPath $coreRootDir -PathType Container)) {
+    throw "Missing C# Core directory: $coreRootDir"
+}
+
+if ($manifest.rootNamespace -cne "OneClickUsbBoot.Core" -or
+    $manifest.coreProject -cne "$($manifest.coreRoot)/OneClickUsbBoot.Core.csproj" -or
+    $manifest.compileIncludeGlob -cne "$($manifest.coreRoot)/**/*.cs" -or
+    ($manifest.bclReferences -join ',') -cne 'System,System.Core,System.Management,System.Web.Extensions') {
+    throw "Core 네임스페이스, 프로젝트, 컴파일 경로 또는 기본 참조가 다릅니다."
+}
+
+$declaredCoreFiles = @($manifest.sourceFiles | Sort-Object)
+$actualFiles = @(Get-ChildItem -LiteralPath $coreRootDir -Recurse -File -Filter '*.cs' |
+    ForEach-Object { $_.FullName.Substring($subDir.Length + 1).Replace('\', '/') } |
+    Where-Object { $_ -notmatch '/(obj|bin)/' } | Sort-Object)
+if ($declaredCoreFiles.Count -ne 15 -or
+    ($declaredCoreFiles -join '|') -cne (($manifest.coreFiles | Sort-Object) -join '|') -or
+    ($declaredCoreFiles -join '|') -cne ($actualFiles -join '|')) {
+    throw "매니페스트 sourceFiles/coreFiles와 실제 C# Core 파일이 일치하지 않습니다."
+}
+
+Write-Host "[SYNC OK] OneClick C# Core -> $targetRef ($prevSha -> $newSha) | engineVersion=$($manifest.engineVersion), apiVersion=$($manifest.apiVersion), coreRoot=$($manifest.coreRoot) ($($declaredCoreFiles.Count) files)" -ForegroundColor Green
 
 if ($Rebuild) {
-    $buildScript = Join-Path $PSScriptRoot "Build-Tool.ps1"
-    & $buildScript
+    $slnPath = Join-Path $repoRoot "AsanSidChangeTool.sln"
+    if (-not (Test-Path -LiteralPath $slnPath)) {
+        throw "Solution file not found: $slnPath"
+    }
+    $msbuild = (Get-Command MSBuild.exe -ErrorAction SilentlyContinue).Source
+    if (-not $msbuild -and ${env:ProgramFiles(x86)}) {
+        $vswhere = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio\Installer\vswhere.exe"
+        if (Test-Path -LiteralPath $vswhere) {
+            $msbuild = & $vswhere -latest -products '*' -requires Microsoft.Component.MSBuild -find 'MSBuild\**\Bin\MSBuild.exe' |
+                Select-Object -First 1
+        }
+    }
+    if (-not $msbuild) {
+        $msbuild = @("Framework64", "Framework") | ForEach-Object {
+            $cand = Join-Path $env:WINDIR "Microsoft.NET\$_\v4.0.30319\MSBuild.exe"
+            if (Test-Path -LiteralPath $cand) { $cand }
+        } | Select-Object -First 1
+    }
+    if (-not $msbuild) {
+        throw "MSBuild.exe not found for .NET Framework 4.8 rebuild."
+    }
+    & $msbuild $slnPath /nologo /verbosity:minimal /target:Rebuild '/property:Configuration=Release;Platform=AnyCPU;TreatWarningsAsErrors=true'
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 } else {
-    Write-Host "`nNext steps to bundle and verify the synced engine:" -ForegroundColor Yellow
-    Write-Host "  1) powershell -STA -NoProfile -ExecutionPolicy Bypass -File tools\Build-Tool.ps1" -ForegroundColor White
-    Write-Host "  2) powershell -STA -NoProfile -ExecutionPolicy Bypass -File tools\Test-Tool.ps1" -ForegroundColor White
-    Write-Host "  3) git add vendor/oneclick-usb-booting-helper SID_Change_Aux_Tool.bat && git commit" -ForegroundColor White
+    Write-Host "`nNext steps to build and verify the synced C# Core engine:" -ForegroundColor Yellow
+    Write-Host "  1) MSBuild.exe AsanSidChangeTool.sln /t:Rebuild /p:Configuration=Release;Platform=AnyCPU;TreatWarningsAsErrors=true" -ForegroundColor White
+    Write-Host "  2) .\tests\AsanSidChangeTool.Tests\bin\Release\AsanSidChangeTool.Tests.exe" -ForegroundColor White
+    Write-Host "  3) git add vendor/oneclick-usb-booting-helper && git commit" -ForegroundColor White
 }

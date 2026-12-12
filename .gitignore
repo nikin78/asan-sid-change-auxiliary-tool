@@ -33,9 +33,15 @@ temp/
 scratch/
 
 # ==============================================================
-# Build output (single .bat is generated from modules/ by the build script)
-# Keep the deployable .bat in the repo; only ignore throwaway build folders.
+# Build output (.NET bin/obj, Visual Studio caches, dist)
 # ==============================================================
+[Bb]in/
+[Oo]bj/
+.vs/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
 build/
 dist/
 out/
