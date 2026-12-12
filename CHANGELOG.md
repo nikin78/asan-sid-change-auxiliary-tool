@@ -1,11 +1,24 @@
 # 변경 이력 (CHANGELOG)
 
 이 프로젝트는 [Semantic Versioning (SemVer)](https://semver.org/) 규칙(`MAJOR.MINOR.PATCH`)을 따릅니다.
-단일 버전 기준 파일은 [VERSION](VERSION)이며, `tools/Build-Tool.ps1`가 빌드 시 `SID_Change_Aux_Tool.bat`에 버전·빌드 일자·Git 커밋을 자동 주입·검증합니다.
+[VERSION](VERSION)을 기준으로 프로젝트, 어셈블리 및 매니페스트의 버전을 맞춥니다. `tools/Build-Tool.ps1`로 단일 WinExe와 SHA-256 목록을 생성합니다.
 
 * **MAJOR:** 프로젝트 목적·아키텍처의 큰 전환
 * **MINOR:** 하위 호환되는 신규 기능 추가
 * **PATCH:** 버그 수정, 안정화, 소규모 UI/UX 개선
+
+---
+
+## [v3.0.0] - 2026-12-12
+
+- C# .NET Framework 4.8 단일 EXE로 전환해 콘솔 창 없이 바로 실행됩니다.
+- OneClick v2.0.0 Core를 통합해 Ventoy 인식을 개선하고 WinPE C: RAMDISK 대체 부팅을 지원합니다.
+- 사전 작업과 사후 작업을 두 페이지로 나눴습니다.
+- 현재 OS와 외장 매체를 보호하면서 보조 내장 디스크의 잔존 부트로더를 정리합니다.
+- SID 변경 후 인쇄 대기열을 정리하고 스풀러를 재시작합니다.
+- WinPE에서 비상 복구 창을 제공합니다.
+
+구 PowerShell 배치판과 전용 테스트는 `v2.5.0` 태그에 보존했습니다.
 
 ---
 

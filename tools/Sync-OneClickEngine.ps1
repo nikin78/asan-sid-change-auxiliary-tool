@@ -21,7 +21,7 @@ if (-not (Test-Path -LiteralPath $gitExe)) {
 }
 
 if (-not (Test-Path -LiteralPath (Join-Path $subDir ".git"))) {
-    Write-Host "[SYNC] Initializing submodule $subRelPath..." -ForegroundColor Cyan
+    Write-Output "[SYNC] Initializing submodule $subRelPath..."
     & $gitExe -C $repoRoot submodule update --init --recursive -- $subRelPath
     if ($LASTEXITCODE -ne 0) { throw "Failed to initialize submodule $subRelPath" }
 }
@@ -87,7 +87,7 @@ if ($declaredCoreFiles.Count -ne 15 -or
     throw "매니페스트 sourceFiles/coreFiles와 실제 C# Core 파일이 일치하지 않습니다."
 }
 
-Write-Host "[SYNC OK] OneClick C# Core -> $targetRef ($prevSha -> $newSha) | engineVersion=$($manifest.engineVersion), apiVersion=$($manifest.apiVersion), coreRoot=$($manifest.coreRoot) ($($declaredCoreFiles.Count) files)" -ForegroundColor Green
+Write-Output "[SYNC OK] OneClick C# Core -> $targetRef ($prevSha -> $newSha) | engineVersion=$($manifest.engineVersion), apiVersion=$($manifest.apiVersion), coreRoot=$($manifest.coreRoot) ($($declaredCoreFiles.Count) files)"
 
 if ($Rebuild) {
     $slnPath = Join-Path $repoRoot "AsanSidChangeTool.sln"
@@ -114,8 +114,8 @@ if ($Rebuild) {
     & $msbuild $slnPath /nologo /verbosity:minimal /target:Rebuild '/property:Configuration=Release;Platform=AnyCPU;TreatWarningsAsErrors=true'
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 } else {
-    Write-Host "`nNext steps to build and verify the synced C# Core engine:" -ForegroundColor Yellow
-    Write-Host "  1) MSBuild.exe AsanSidChangeTool.sln /t:Rebuild /p:Configuration=Release;Platform=AnyCPU;TreatWarningsAsErrors=true" -ForegroundColor White
-    Write-Host "  2) .\tests\AsanSidChangeTool.Tests\bin\Release\AsanSidChangeTool.Tests.exe" -ForegroundColor White
-    Write-Host "  3) git add vendor/oneclick-usb-booting-helper && git commit" -ForegroundColor White
+    Write-Output "`nNext steps to build and verify the synced C# Core engine:"
+    Write-Output "  1) MSBuild.exe AsanSidChangeTool.sln /t:Rebuild /p:Configuration=Release;Platform=AnyCPU;TreatWarningsAsErrors=true"
+    Write-Output "  2) .\tests\AsanSidChangeTool.Tests\bin\Release\AsanSidChangeTool.Tests.exe"
+    Write-Output "  3) git add vendor/oneclick-usb-booting-helper && git commit"
 }

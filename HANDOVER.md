@@ -1,3 +1,5 @@
+> 이 문서는 v2.5.0 배치판의 보관 기록입니다. v3.0.0 단일 EXE의 빌드 및 사용 방법은 [현재 안내서](README.md)를 참조하세요.
+
 # [인수인계서] SID 변경 사전·사후 보조 툴 (`SID_Change_Aux_Tool.bat`)
 
 > [!IMPORTANT]

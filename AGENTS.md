@@ -8,6 +8,8 @@
 
 ## 2. 실행 환경 및 단일 `.exe` 아키텍처 (`v3.0.0+`)
 
+- `v3.0.0`의 배포 파일은 `dist/SID_Change_Aux_Tool_v3.0.0.exe`다. `tools/Build-Tool.ps1`로 빌드하고 `-VerifyOnly`로 PE GUI 서브시스템, 참조 어셈블리, 버전 및 SHA-256을 재검증한다.
+
 - 대상 환경은 서울아산병원 오프라인·망분리 Windows 10 / Windows 11 데스크톱 및 WinPE(`X:`, PhoenixPE 등) 비상 복구 환경이다. 골든 이미지 복제 환경의 WMI 손상·AD 도메인 지연 가능성을 항상 고려한다.
 - 제품 코드는 C# **.NET Framework 4.8** 단일 실행 파일(`OutputType=WinExe`, `PlatformTarget=AnyCPU`, `Prefer32Bit=false`)로 작성하며, 빌드·검증 보조 스크립트는 Windows PowerShell 5.1을 지원한다.
 - `app.manifest`에 `requireAdministrator` 권한 상승 및 **Per-Monitor V2 DPI**(`PerMonitorV2, PerMonitor` + `true/PM`) 설정을 내장한다.

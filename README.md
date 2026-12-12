@@ -25,7 +25,7 @@ flowchart TD
 
 ## 빠른 시작
 
-1. C# 빌드의 `SID_Change_Aux_Tool_v{VERSION}.exe`와 `SHA256SUMS.txt`를 준비합니다. 아래 해시를 해당 파일의 기록과 대조합니다.
+1. [v3.0.0 릴리스](https://github.com/nikin78/asan-sid-change-auxiliary-tool/releases/tag/v3.0.0)의 `SID_Change_Aux_Tool_v3.0.0.exe`와 `SHA256SUMS.txt`를 준비합니다. 아래 해시를 해당 파일의 기록과 대조합니다.
 2. 관리자 권한으로 단일 EXE를 실행합니다. 읽기 전용 USB나 공유 폴더에서 실행할 수 있으며 기본 화면에는 콘솔이 열리지 않습니다.
 3. **사전 작업** 또는 **사후 작업**을 선택합니다. F5로 현재 화면을 갱신합니다.
 
@@ -36,7 +36,7 @@ Get-FileHash .\SID_Change_Aux_Tool_v*.exe -Algorithm SHA256
 ## 작업별 동작
 
 - **사전 작업**에서 보조 내장 디스크의 GPT EFI와 활성 MBR을 검사합니다. 정리는 이름에 `_OLD`를 붙이고 대상 MBR을 비활성화합니다. 분리 부팅은 우회할 수 없습니다.
-- **USB 부팅**에는 OneClick v2.0.0 Core를 사용합니다. Ventoy는 UEFI 직접 부팅 가능 여부를 확인합니다. 표준 WinPE는 `sources\boot.wim`이 있으면 C: RAMDISK를 선택할 수 있습니다.
+- **USB 부팅**에는 [OneClick v2.0.0 Core](vendor/oneclick-usb-booting-helper)를 사용합니다. Ventoy는 UEFI 직접 부팅 가능 여부를 확인합니다. 표준 WinPE는 `sources\boot.wim`이 있으면 C: RAMDISK를 선택할 수 있습니다.
 - **사후 작업**은 USB 없이도 가능합니다. 호스트와 클라이언트에서 대기 중인 인쇄 작업을 지우고 Spooler를 재시작합니다. 프린터, 드라이버, 공유 설정은 유지합니다.
 - **WinPE 비상 복구**는 시스템 드라이브가 `X:`이면 열립니다. 보호되지 않은 내장 부트로더를 전환하거나 Windows 원본과 대상 EFI 파티션을 선택해 `bcdboot`로 복구합니다.
 
@@ -56,6 +56,8 @@ WinPE에도 .NET Framework 4.8 호환 실행 환경이 필요합니다.
 | Lenovo ThinkCentre | `F1` | `F12` ([BIOS](https://support.lenovo.com/us/en/solutions/ht500217) · [부팅 메뉴](https://support.lenovo.com/us/en/solutions/ht104668)) |
 
 ## 빌드 및 테스트
+
+C# .NET Framework 4.8 단일 WinExe에 Core 소스를 포함해 컴파일합니다. 구 배치판은 [v2.5.0](https://github.com/nikin78/asan-sid-change-auxiliary-tool/tree/v2.5.0)에 보존했습니다.
 
 Windows PowerShell 5.1에서 저장소 루트를 기준으로 실행합니다. 빌드 결과와 해시 목록은 `dist\`에 생성됩니다.
 
