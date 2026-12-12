@@ -1,6 +1,5 @@
 ﻿using System;
 using System.Diagnostics;
-using System.IO;
 using System.Linq;
 using AsanSidChangeTool.Models;
 using AsanSidChangeTool.Services;
@@ -26,12 +25,26 @@ namespace AsanSidChangeTool.UI
             Printers = new PostSidSpoolerService(null, log);
         }
 
-        internal void OpenDevicesAndPrinters(string systemRoot)
+        internal void OpenDevicesAndPrinters()
+        {
+            const string target = @"shell:::{26EE0668-A00A-44D7-9371-BEB064C98683}\0\\::{A8A91A66-3A7D-4424-8D24-04E180695C7A}";
+            const string fallback = @"shell:::{A8A91A66-3A7D-4424-8D24-04E180695C7A}";
+            try
+            {
+                OpenShellTarget(target);
+            }
+            catch (Exception)
+            {
+                OpenShellTarget(fallback);
+            }
+        }
+
+        void OpenShellTarget(string target)
         {
             launch(new ProcessStartInfo {
-                FileName = string.IsNullOrWhiteSpace(systemRoot) ? "explorer.exe" : Path.Combine(systemRoot, "explorer.exe"),
-                Arguments = @"shell:::{26EE0668-A00A-44D7-9371-BEB064C98683}\0\\::{A8A91A66-3A7D-4424-8D24-04E180695C7A}",
-                UseShellExecute = false
+                FileName = target,
+                Arguments = "",
+                UseShellExecute = true
             });
         }
 

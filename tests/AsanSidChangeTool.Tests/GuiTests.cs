@@ -91,17 +91,33 @@ namespace AsanSidChangeTool.Tests
         {
             var requests = new List<System.Diagnostics.ProcessStartInfo>();
             var ops = new Operations(new AutoDiagnosticService(new InMemoryDiagnosticStorage(), null, null, false, 50), requests.Add);
-            ops.OpenDevicesAndPrinters(@"C:\Windows");
-            ops.OpenDevicesAndPrinters(null);
-            Assert.Equal(2, requests.Count, "실행 요청 수");
-            Assert.Equal(@"C:\Windows\explorer.exe", requests[0].FileName, "SystemRoot 경로");
-            Assert.Equal("explorer.exe", requests[1].FileName, "폴백 실행 파일");
-            foreach (var request in requests)
-            {
-                Assert.False(request.UseShellExecute, "직접 실행");
-                Assert.Equal(@"shell:::{26EE0668-A00A-44D7-9371-BEB064C98683}\0\\::{A8A91A66-3A7D-4424-8D24-04E180695C7A}",
-                    request.Arguments, "CLSID 셸 URI");
-            }
+            ops.OpenDevicesAndPrinters();
+            Assert.Equal(1, requests.Count, "첫 요청이 성공하면 추가 실행 없음");
+            var target = requests[0].FileName;
+            Assert.Equal(@"shell:::{26EE0668-A00A-44D7-9371-BEB064C98683}\0\\::{A8A91A66-3A7D-4424-8D24-04E180695C7A}",
+                target, "첫 번째 CLSID 셸 URI");
+            Assert.False(target.Contains("\0"), "실제 널 문자 없음");
+            Assert.True(target.Contains(@"\0\\::"), "경로 구분 문자열 보존");
+            Assert.True(requests[0].UseShellExecute, "Windows Shell 실행");
+            Assert.Equal("", requests[0].Arguments, "빈 인자");
+        }
+
+        [Fact]
+        public static void ClassicDevicesAndPrintersFallsBackOnLaunchFailure()
+        {
+            var requests = new List<System.Diagnostics.ProcessStartInfo>();
+            var log = new AutoDiagnosticService(new InMemoryDiagnosticStorage(), null, null, false, 50);
+            var ops = new Operations(log, request => {
+                requests.Add(request);
+                if (requests.Count == 1) throw new System.ComponentModel.Win32Exception(2);
+            });
+            ops.OpenDevicesAndPrinters();
+            Assert.Equal(2, requests.Count, "첫 요청 예외 후 한 번 재시도");
+            var fallback = requests[1];
+            Assert.Equal(@"shell:::{A8A91A66-3A7D-4424-8D24-04E180695C7A}", fallback.FileName, "폴백 CLSID 셸 URI");
+            Assert.False(fallback.FileName.Contains("\0"), "폴백에 실제 널 문자 없음");
+            Assert.True(fallback.UseShellExecute, "폴백도 Windows Shell 실행");
+            Assert.Equal("", fallback.Arguments, "폴백도 빈 인자");
         }
 
         [Fact]

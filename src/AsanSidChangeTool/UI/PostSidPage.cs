@@ -92,7 +92,7 @@ namespace AsanSidChangeTool.UI
             if (host.Smoke) return;
             try
             {
-                host.Ops.OpenDevicesAndPrinters(Environment.GetEnvironmentVariable("SystemRoot"));
+                host.Ops.OpenDevicesAndPrinters();
                 host.Notify("장치 및 프린터 열기 요청을 보냈습니다.");
             }
             catch (Exception ex)
