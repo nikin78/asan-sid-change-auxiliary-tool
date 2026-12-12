@@ -158,7 +158,7 @@ namespace AsanSidChangeTool.Tests
 
             string reportText = res.MaskedReportText;
             Assert.Contains("[Asan SID Change Auxiliary Tool - Masked Diagnostic Report]", reportText, "Report header generated");
-            Assert.Contains("v3.0.0 (OneClick Core v2.0.0)", reportText, "Tool and OneClick Core versions recorded");
+            Assert.Contains("v" + SidToolConstants.ToolVersion + " (OneClick Core v2.0.0)", reportText, "Tool and OneClick Core versions recorded");
             Assert.DoesNotContain("mock-operator", reportText, "Username redacted everywhere in report");
             Assert.DoesNotContain("SecretPw!", reportText, "Password redacted in exception section");
             Assert.DoesNotContain("mock-tech", reportText, "Domain account redacted in exception section");

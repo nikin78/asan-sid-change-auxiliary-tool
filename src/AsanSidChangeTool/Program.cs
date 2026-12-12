@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Windows.Forms;
 using AsanSidChangeTool.Models;
@@ -13,6 +14,7 @@ namespace AsanSidChangeTool
         [STAThread]
         private static int Main(string[] args)
         {
+            var startup = Stopwatch.StartNew();
             Func<string, bool> has = flag => Array.Exists(args, a => string.Equals(a, flag, StringComparison.OrdinalIgnoreCase));
             if (has("--version") || has("-v"))
             {
@@ -28,7 +30,10 @@ namespace AsanSidChangeTool
             if (!has("--cli"))
             {
                 bool shown = false;
-                try { return RunGui(recovery, smoke, () => shown = true); }
+                try { return RunGui(recovery, smoke, () => {
+                    shown = true;
+                    if (smoke) Console.WriteLine("GUI shown: {0} ms", startup.ElapsedMilliseconds);
+                }); }
                 catch (Exception ex)
                 {
                     new AutoDiagnosticService().CaptureExceptionAndSave("WinForms", ex, "", "");

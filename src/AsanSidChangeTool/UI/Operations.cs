@@ -1,4 +1,6 @@
 ﻿using System;
+using System.Diagnostics;
+using System.IO;
 using System.Linq;
 using AsanSidChangeTool.Models;
 using AsanSidChangeTool.Services;
@@ -13,12 +15,29 @@ namespace AsanSidChangeTool.UI
         internal readonly SidUsbBootAdapterService Usb;
         internal readonly PostSidSpoolerService Printers;
 
-        internal Operations(AutoDiagnosticService log)
+        readonly Action<ProcessStartInfo> launch;
+
+        internal Operations(AutoDiagnosticService log, Action<ProcessStartInfo> launch = null)
         {
             Log = log;
+            this.launch = launch ?? StartProcess;
             Disks = new BootloaderConflictService(null, null, null, log);
             Usb = new SidUsbBootAdapterService(null, null, null, log);
             Printers = new PostSidSpoolerService(null, log);
+        }
+
+        internal void OpenDevicesAndPrinters(string systemRoot)
+        {
+            launch(new ProcessStartInfo {
+                FileName = string.IsNullOrWhiteSpace(systemRoot) ? "explorer.exe" : Path.Combine(systemRoot, "explorer.exe"),
+                Arguments = @"shell:::{26EE0668-A00A-44D7-9371-BEB064C98683}\0\\::{A8A91A66-3A7D-4424-8D24-04E180695C7A}",
+                UseShellExecute = false
+            });
+        }
+
+        static void StartProcess(ProcessStartInfo request)
+        {
+            using (Process.Start(request)) { }
         }
 
         internal static string DiskText(BootloaderDiskItem d)

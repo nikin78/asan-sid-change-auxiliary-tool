@@ -179,6 +179,11 @@ namespace AsanSidChangeTool.UI
             tipTarget = null;
         }
 
+        internal void SetTip(Control target, string text)
+        {
+            tips.SetToolTip(target, text);
+        }
+
         internal void RouteTips(Control parent)
         {
             bool route = false;

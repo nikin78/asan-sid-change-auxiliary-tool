@@ -87,6 +87,24 @@ namespace AsanSidChangeTool.Tests
         }
 
         [Fact]
+        public static void ClassicDevicesAndPrintersLaunchRequest()
+        {
+            var requests = new List<System.Diagnostics.ProcessStartInfo>();
+            var ops = new Operations(new AutoDiagnosticService(new InMemoryDiagnosticStorage(), null, null, false, 50), requests.Add);
+            ops.OpenDevicesAndPrinters(@"C:\Windows");
+            ops.OpenDevicesAndPrinters(null);
+            Assert.Equal(2, requests.Count, "실행 요청 수");
+            Assert.Equal(@"C:\Windows\explorer.exe", requests[0].FileName, "SystemRoot 경로");
+            Assert.Equal("explorer.exe", requests[1].FileName, "폴백 실행 파일");
+            foreach (var request in requests)
+            {
+                Assert.False(request.UseShellExecute, "직접 실행");
+                Assert.Equal(@"shell:::{26EE0668-A00A-44D7-9371-BEB064C98683}\0\\::{A8A91A66-3A7D-4424-8D24-04E180695C7A}",
+                    request.Arguments, "CLSID 셸 URI");
+            }
+        }
+
+        [Fact]
         public static void GateAndModes()
         {
             using (var form = ShowMain())
@@ -230,6 +248,15 @@ namespace AsanSidChangeTool.Tests
                 form.LogButton.PerformClick();
                 Assert.True(form.Post.View.Visible && !form.Pre.View.Visible, "사후 작업");
                 CheckLayout(form);
+                Assert.Equal("장치 및 프린터 열기", form.Post.DevicesAndPrinters.Text, "고전 프린터 버튼");
+                Assert.True(form.Post.DevicesAndPrinters.Visible && form.Post.DevicesAndPrinters.Enabled, "기본 활성 상태");
+                form.Size = form.MinimumSize;
+                CheckLayout(form);
+                var postTab = form.Tabs.SelectedTab;
+                postTab.ScrollControlIntoView(form.Post.DevicesAndPrinters);
+                var button = form.Post.DevicesAndPrinters;
+                Assert.True(postTab.ClientRectangle.Contains(postTab.RectangleToClient(button.RectangleToScreen(button.ClientRectangle))),
+                    "배율별 최소 크기에서 고전 프린터 버튼 표시 " + scale);
                 form.Tabs.SelectedIndex = 0;
                 Assert.True(form.Pre.View.Visible && !form.Post.View.Visible, "사전 작업");
                 form.Size = form.MinimumSize;

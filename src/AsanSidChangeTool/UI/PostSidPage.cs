@@ -46,6 +46,7 @@ namespace AsanSidChangeTool.UI
         readonly MetricTile shared = new MetricTile("공유 프린터");
         readonly MetricTile service = new MetricTile("스풀러 상태");
         readonly AsanButton reset, refresh;
+        internal readonly AsanButton DevicesAndPrinters;
         int generation;
 
         internal PostSidPage(MainForm form)
@@ -72,8 +73,10 @@ namespace AsanSidChangeTool.UI
                 L.Note("초기화를 실행해도 기존 프린터, 드라이버, 공유 설정은 삭제되지 않습니다.", T.Small, true), heading);
             reset = new AsanButton("프린터 스풀러 초기화", 176, 34, Reset, ButtonKind.Primary);
             refresh = new AsanButton("상태 다시 확인", 116, 34, delegate { Refresh(); });
+            DevicesAndPrinters = new AsanButton("장치 및 프린터 열기", 156, 34, OpenDevicesAndPrinters, ButtonKind.SoftTeal);
+            host.SetTip(DevicesAndPrinters, "Windows 설정으로 이동하지 않고 고전 장치 및 프린터(프린터 추가·포트 관리) 창을 바로 엽니다.");
             var actions = L.Card(L.Note("메인 프린터 PC와 클라이언트 PC 각각에서 한 번씩 실행해 주세요.", T.Small, true),
-                L.Flow(false, 8, reset, refresh));
+                L.Flow(false, 8, reset, DevicesAndPrinters, refresh));
             actions.Margin = Padding.Empty;
             actions.Padding = new Padding(12, 10, 12, 10);
             View.Controls.Add(banner, 0, 0);
@@ -82,6 +85,20 @@ namespace AsanSidChangeTool.UI
             View.Controls.Add(actions, 0, 3);
             View.MinimumSize = new Size(0, 306);
             banner.Set("Info", "프린터 상태를 확인하고 있습니다", "잠시 기다려 주세요.");
+        }
+
+        void OpenDevicesAndPrinters(object sender, EventArgs args)
+        {
+            if (host.Smoke) return;
+            try
+            {
+                host.Ops.OpenDevicesAndPrinters(Environment.GetEnvironmentVariable("SystemRoot"));
+                host.Notify("장치 및 프린터 열기 요청을 보냈습니다.");
+            }
+            catch (Exception ex)
+            {
+                host.Failure("장치 및 프린터 열기 실패", ex);
+            }
         }
 
         async void Reset(object sender, EventArgs args)
