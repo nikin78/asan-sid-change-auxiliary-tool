@@ -17,6 +17,14 @@
 - 최종 배포 산출물은 **`dist/SID_Change_Aux_Tool_v{VERSION}.exe`** 단일 파일(+ `dist/SHA256SUMS.txt`)이며, **외부 DLL 의존성은 0개**(.NET Framework 4.8 기본 GAC/BCL 어셈블리만 참조)여야 한다.
 - GUI는 전역 디자인 규격 `asan-desktop-ui` 토큰(딥 틸 `#005658`/`#0B4F51`, 아산 그린 `#006769`, 오렌지 포인트 `#F68B1F`, 자체 GDI+ 벡터 심볼, 점선 비활성 버튼 + 부모 라우팅 사유 툴팁, 상용 한국어 UX 라이팅)을 준수한다.
 
+## UI 디자인 시스템 보존 규칙
+
+- Asan Desktop UI Design System의 기준은 `v2.5.0:modules/06_Gui_WinForms.ps1`과 같은 태그의 `docs/images/01_pre_sid_ready.png`, `02_pre_sid_conflict.png`, `03_post_sid_spooler.png`다. UI 변경 시 세 화면과 대조하여 디자인 일관성을 유지한다.
+- 1040×720(최소 960×640) 4-Zone 고정 셸을 유지한다. 브랜드·오렌지 구분선·메타 바(82px), 조건부 치명 경고(36px), 번호 탭과 카드 패널, 상태바와 접이식 다크 로그 콘솔(38↔114px)을 공통 DPI 기준으로 배치한다.
+- `AsanTheme`의 컬러·폰트 토큰과 드라이브·부팅 화살표·오렌지 체크 배지 GDI+ 심볼 및 PNG-in-ICO 창 아이콘을 사용한다. WinPE 비상 복구 창도 같은 테마와 카드를 사용한다.
+- 내장 디스크·USB·프린터·복구 대상 목록은 `AsanGrid`(`DataGridView`)의 딥 틸 헤더, 교차 행, 상태별 배지와 선택 동작을 유지한다. `ListBox`로 다운그레이드하지 않는다.
+- 8종 버튼 스타일과 점선 비활성 버튼, 부모 컨트롤을 통해 표시하는 비활성 사유 툴팁을 유지한다. UI 변경 후 모의 데이터로 두 탭, 4개 메트릭 타일, RAMDISK 선택, WinPE 복구 창과 DPI별 잘림을 검증한다.
+
 ## 3. 절대 준수 운영 안전 가드 및 개발 PC 보호 규칙
 
 ### 3.1 개발 PC 절대 보호 (Live Mutation 전면 금지)

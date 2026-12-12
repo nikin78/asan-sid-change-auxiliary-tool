@@ -1,5 +1,7 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
 using System.Drawing;
+using System.Linq;
 using System.Windows.Forms;
 using AsanSidChangeTool.Models;
 using AsanSidChangeTool.Services;
@@ -10,16 +12,26 @@ namespace AsanSidChangeTool.Tests
 {
     public static class GuiTests
     {
+        static GuiTests()
+        {
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+        }
+
         static MainForm ShowMain()
         {
             var form = new MainForm(new Operations(new AutoDiagnosticService())) { Smoke = true };
             form.Show();
             Application.DoEvents();
             form.Pre.BindMedia(new SidPreSidStep2ViewModel {
-                Bios = new SidBiosDiagnosticViewModel { IsUefi = true, FastBootWarn = true, BootModeText = "UEFI" },
+                Bios = new SidBiosDiagnosticViewModel { IsUefi = true, FastBootWarn = true, BootModeText = "UEFI",
+                    SecureBootState = "Off", SecureBootSummaryText = "꺼짐", UsbBootState = "Enabled",
+                    DisplayVendor = "HP", BiosSetupKey = "F10", BootMenuKey = "F9", BiosVersion = "1.0", OsSummary = "Windows 11" },
                 UsbCandidates = {
-                    new SidUsbCandidateViewModel { CanWinPeRamdiskBoot = true, MediaProfileLabel = "WinPE", CanUefiDirectBoot = true },
-                    new SidUsbCandidateViewModel { IsVentoy = true, MediaProfileLabel = "Ventoy", CanUefiDirectBoot = true }
+                    new SidUsbCandidateViewModel { DiskNumber = 2, CanWinPeRamdiskBoot = true, MediaProfileLabel = "WinPE",
+                        DisplayLabel = "WinPE USB", Model = "USB SSD", DriveSummary = "E:", HasNvramMatch = true,
+                        MatchTier = 1, StatusText = "부팅 준비 완료", StatusSemanticKind = "OK", CanUefiDirectBoot = true },
+                    new SidUsbCandidateViewModel { DiskNumber = 3, IsVentoy = true, DisplayLabel = "Ventoy USB", MediaProfileLabel = "Ventoy", CanUefiDirectBoot = true }
                 }
             });
             return form;
@@ -27,8 +39,21 @@ namespace AsanSidChangeTool.Tests
 
         static InternalBootloaderReport Report(bool conflict)
         {
-            return new InternalBootloaderReport { Inventory = new DiskInventory(), BootDisk = 0, SysDisk = 0,
+            var report = new InternalBootloaderReport { Inventory = new DiskInventory(), BootDisk = 0, SysDisk = 0,
                 CanAutoRemediate = conflict, HasBlockingRisk = conflict };
+            report.Items.Add(new BootloaderDiskItem { DiskNumber = 0, Model = "System NVMe", SizeGB = 476.9,
+                IsProtected = true, TargetPart = 1, BootType = BootloaderTypes.GptEfi, PartitionStyle = "GPT",
+                GuiStatusText = "현재 Windows 보호됨", GuiSemanticKind = "OK" });
+            if (conflict)
+            {
+                var disk = new BootloaderDiskItem { DiskNumber = 1, Model = "HDD", SizeGB = 931.5, TargetPart = 1,
+                    State = BootloaderStates.Active, BootType = BootloaderTypes.GptEfi, PartitionStyle = "GPT",
+                    GuiStatusText = "충돌 위험 · 잔존 EFI", GuiSemanticKind = "Error" };
+                report.Items.Add(disk);
+                report.ConflictItems.Add(disk);
+                report.ActionableConflictItems.Add(disk);
+            }
+            return report;
         }
 
         [Fact]
@@ -70,23 +95,47 @@ namespace AsanSidChangeTool.Tests
                 Assert.False(p.Restart.Enabled, "조회 전 잠금");
                 p.BindReport(Report(true));
                 Assert.True(p.Clean.Enabled && !p.Advanced.Enabled && !p.Firmware.Enabled && !p.Restart.Enabled, "충돌 잠금");
-                p.risk.Text = "IGNORE";
-                Assert.False(p.Restart.Enabled, "명시 확인 전 잠금");
+                bool lockedBeforeConfirm = false;
+                form.BeginInvoke(new Action(delegate {
+                    var dialog = form.OwnedForms.Single();
+                    var code = (TextBox)dialog.Controls.Find("RiskCode", true).Single();
+                    var confirm = (Button)dialog.AcceptButton;
+                    code.Text = "ignore";
+                    bool blocked = !confirm.Enabled;
+                    code.Text = "IGNORE";
+                    lockedBeforeConfirm = blocked && confirm.Enabled && !p.Restart.Enabled;
+                    if (confirm.Enabled) confirm.PerformClick();
+                    else dialog.Close();
+                }));
                 p.Ignore.PerformClick();
+                Assert.True(lockedBeforeConfirm, "명시 확인 전 잠금");
                 Assert.True(p.Restart.Enabled, "위험 확인");
                 var split = Report(true);
                 split.SplitBoot = true;
                 split.SysDisk = 1;
                 p.BindReport(split);
+                Assert.True(form.WarningBar.Visible && !p.Toggle.Enabled, "분리 부팅 경고 및 개별 전환 차단");
                 Assert.False(p.Clean.Enabled || p.Restart.Enabled || p.Ignore.Enabled, "분리 부팅 보호");
                 p.BindReport(Report(false));
                 Assert.True(p.Restart.Enabled && p.Ram.Checked && p.Ram.Enabled, "FastBoot 권장");
                 p.Ram.Checked = false;
                 Assert.True(p.Restart.Enabled && !p.Ram.Checked, "UEFI 직접");
                 p.Ram.Checked = true;
-                p.Media.SelectedIndex = 1;
+                p.Media.CurrentCell = p.Media.Rows[1].Cells[0];
                 Assert.False(p.Ram.Checked || p.Ram.Enabled, "Ventoy 보호");
             }
+        }
+
+        // Control.Scale은 포인트 단위 글꼴을 확대하지 않으므로 테스트에서도 같은 배율을 적용한다.
+        static void ScaleFont(Control parent, float factor)
+        {
+            if (parent is Label || parent is Button || parent is CheckBox || parent is ComboBox)
+            {
+                var font = new Font(parent.Font.FontFamily, parent.Font.Size * factor, parent.Font.Style);
+                parent.Font = font;
+                parent.Disposed += delegate { font.Dispose(); };
+            }
+            foreach (Control c in parent.Controls) ScaleFont(c, factor);
         }
 
         static void CheckLayout(Control parent)
@@ -96,13 +145,52 @@ namespace AsanSidChangeTool.Tests
                 if (!c.Visible) continue;
                 if (c is Button || c is CheckBox || c is Label)
                 {
-                    var preferred = c.GetPreferredSize(Size.Empty);
+                    // 고정 크기 플랫 버튼은 기본 버튼 여백 대신 실제 텍스트와 양쪽 테두리를 측정한다.
+                    var preferred = c is AsanButton
+                        ? TextRenderer.MeasureText(c.Text, c.Font) + new Size(2, 2)
+                        : c.GetPreferredSize(Size.Empty);
                     Assert.True(c.Width >= preferred.Width && c.Height >= preferred.Height,
                         c.Text + " 크기 " + c.Size + " 필요 " + preferred);
                     Assert.True(c.Right <= parent.ClientSize.Width && c.Bottom <= parent.ClientSize.Height,
                         c.Text + " 경계 " + c.Bounds + " 부모 " + parent.ClientSize);
                 }
                 CheckLayout(c);
+            }
+        }
+
+        [Fact]
+        public static void CompactShellAndLogDrawer()
+        {
+            using (var form = ShowMain())
+            {
+                var page = form.Pre;
+                page.BindReport(Report(false));
+                int workspace = form.Body.Height;
+                page.Fold.PerformClick();
+                Assert.True(!page.Disks.Visible && page.Media.Visible, "1단계 접기");
+                page.Fold.PerformClick();
+                Assert.True(page.Disks.Visible, "1단계 펼치기");
+                form.Notify("모의 점검 완료");
+                form.LogButton.PerformClick();
+                Assert.Equal(workspace - form.Pixels(76), form.Body.Height, "로그 펼침 높이");
+                var split = Report(true);
+                split.SplitBoot = true;
+                split.SysDisk = 1;
+                page.BindReport(split);
+                form.Size = form.MinimumSize;
+                Application.DoEvents();
+                CheckLayout(form);
+                Assert.True(page.Media.Height >= page.Media.ColumnHeadersHeight + page.Media.RowTemplate.Height, "최소 크기 USB 행");
+                var tab = form.Tabs.SelectedTab;
+                Assert.True(page.View.Bottom <= tab.ClientSize.Height || tab.VerticalScroll.Visible, "최소 크기에서 동작 버튼 접근");
+                tab.ScrollControlIntoView(page.Restart);
+                var button = tab.RectangleToClient(page.Restart.RectangleToScreen(page.Restart.ClientRectangle));
+                Assert.True(tab.ClientRectangle.Contains(button), "최소 크기에서 재부팅 버튼 표시 " + button);
+                form.LogButton.PerformClick();
+                page.BindReport(Report(false));
+                Assert.False(form.WarningBar.Visible, "위험 해소 후 경고 숨김");
+                page.BindMedia(new SidPreSidStep2ViewModel());
+                Assert.True(!page.Restart.Enabled && !page.Ram.Enabled && !page.Ram.Checked, "빈 USB 목록 안내 행 실행 차단");
             }
         }
 
@@ -114,28 +202,63 @@ namespace AsanSidChangeTool.Tests
             using (var pe = new WinPeRecoveryForm(new Operations(new AutoDiagnosticService())) { Smoke = true })
             {
                 form.Pre.BindReport(Report(true));
+                Assert.Equal(2, form.Tabs.TabCount, "번호 탭");
+                Assert.Equal(TabDrawMode.OwnerDrawFixed, form.Tabs.DrawMode, "탭 그리기");
+                Assert.Equal(6, form.Pre.Disks.ColumnCount, "내장 디스크 열");
+                Assert.Equal(2, form.Pre.Disks.RowCount, "내장 디스크 행");
+                Assert.Equal(5, form.Pre.Media.ColumnCount, "USB 열");
+                Assert.Equal(2, form.Pre.Media.RowCount, "USB 행");
+                Assert.True(form.Pre.Ram.Visible && form.Pre.Ram.Checked, "RAMDISK 옵션");
+                Assert.True(form.Pre.Toggle.Enabled && !string.IsNullOrEmpty(form.Pre.Restart.DisabledReason), "전환 및 잠금 안내");
+                Assert.Equal(AsanTheme.DangerRedTint, form.Pre.Disks.Rows[1].Cells[5].Style.BackColor, "충돌 배지");
                 form.Scale(new SizeF(scale, scale));
+                ScaleFont(form, scale);
+                Assert.Equal((int)Math.Round(34 * scale), form.Pre.Disks.ColumnHeadersHeight, "DPI별 표 헤더");
+                Assert.Equal((int)Math.Round(32 * scale), form.Pre.Media.Rows[0].Height, "DPI별 USB 행");
+                Assert.True(form.Pre.Media.Height >= form.Pre.Media.ColumnHeadersHeight + form.Pre.Media.RowTemplate.Height,
+                    "USB 목록 표시 공간");
                 CheckLayout(form);
-                form.After.PerformClick();
-                form.Post.Bind(new PostSidStatusReport { Role = PcPrinterRoles.Host, SpoolerStatus = "Running" });
+                form.Tabs.SelectedIndex = 1;
+                form.Post.Bind(new PostSidStatusReport { Role = PcPrinterRoles.Host, SpoolerStatus = "Running",
+                    ComputerName = "TEST-PC", SpoolerStartMode = "Auto", GuidanceLevel = "OK",
+                    GuidanceTitle = "메인 프린터 PC로 확인되었습니다", GuidanceMessage = "스풀러 초기화를 실행해 주세요.",
+                    Printers = { new InstalledPrinterInfo { Name = "Test Printer", Shared = true, ShareName = "Test",
+                        PortName = "USB001", DriverName = "Test Driver" } } });
+                Assert.Equal(5, form.Post.Printers.ColumnCount, "프린터 열");
+                Assert.Equal(1, form.Post.Printers.RowCount, "프린터 행");
+                Assert.Equal(4, form.Post.View.GetControlFromPosition(0, 1).Controls.OfType<MetricTile>().Count(), "메트릭 타일");
+                form.LogButton.PerformClick();
                 Assert.True(form.Post.View.Visible && !form.Pre.View.Visible, "사후 작업");
                 CheckLayout(form);
-                form.Before.PerformClick();
+                form.Tabs.SelectedIndex = 0;
                 Assert.True(form.Pre.View.Visible && !form.Post.View.Visible, "사전 작업");
+                form.Size = form.MinimumSize;
+                CheckLayout(form);
+                var page = form.Tabs.SelectedTab;
+                page.ScrollControlIntoView(form.Pre.Restart);
+                Assert.True(page.ClientRectangle.Contains(page.RectangleToClient(form.Pre.Restart.RectangleToScreen(
+                    form.Pre.Restart.ClientRectangle))), "배율별 최소 크기에서 재부팅 버튼 표시 " + scale);
                 pe.Show();
                 Application.DoEvents();
                 pe.Scale(new SizeF(scale, scale));
+                ScaleFont(pe, scale);
                 var report = new InternalBootloaderReport { IsWinPE = true, Items = {
                     new BootloaderDiskItem { State = BootloaderStates.Disabled, TargetPart = 1, BootType = BootloaderTypes.GptEfi },
                     new BootloaderDiskItem { IsWinPEMedia = true, TargetPart = 1, State = BootloaderStates.Active }
                 }};
                 pe.Bind(report, new List<string> { @"W:\Windows" });
-                pe.Disks.SelectedIndex = 0;
+                Assert.Equal(6, pe.Disks.ColumnCount, "비상 복구 열");
+                Assert.Equal(2, pe.Disks.RowCount, "비상 복구 행");
+                pe.Disks.CurrentCell = pe.Disks.Rows[0].Cells[0];
                 Assert.True(pe.Toggle.Enabled && !pe.Repair.Enabled, "복구 원본 필수");
                 pe.Windows.SelectedIndex = 0;
                 Assert.True(pe.Repair.Enabled, "EFI 복구");
-                pe.Disks.SelectedIndex = 1;
+                pe.Disks.CurrentCell = pe.Disks.Rows[1].Cells[0];
                 Assert.False(pe.Toggle.Enabled || pe.Repair.Enabled, "매체 잠금");
+                CheckLayout(pe);
+                pe.Size = pe.MinimumSize;
+                pe.LogButton.PerformClick();
+                Assert.True(pe.Disks.Height >= pe.Disks.ColumnHeadersHeight + pe.Disks.RowTemplate.Height, "로그 확장 후 복구 대상 표시");
                 CheckLayout(pe);
             }
         }

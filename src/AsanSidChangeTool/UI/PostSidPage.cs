@@ -1,27 +1,87 @@
 ﻿using System;
+using System.Drawing;
+using System.Linq;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using AsanSidChangeTool.Models;
+using T = AsanSidChangeTool.UI.AsanTheme;
+using L = AsanSidChangeTool.UI.LayoutKit;
 
 namespace AsanSidChangeTool.UI
 {
+    internal sealed class MetricTile : Panel
+    {
+        readonly Label value = L.Note("-", T.Metric);
+        readonly Label sub = L.Note("");
+
+        internal MetricTile(string caption)
+        {
+            Dock = DockStyle.Fill;
+            BorderStyle = BorderStyle.FixedSingle;
+            Padding = new Padding(12, 7, 12, 6);
+            BackColor = T.CardBg;
+            var title = L.Note(caption);
+            title.Dock = value.Dock = DockStyle.Top;
+            title.Height = 16;
+            value.Height = 22;
+            Controls.AddRange(new Control[] { sub, value, title });
+        }
+
+        internal void Set(string text, string detail, string kind = "OK")
+        {
+            value.Text = text;
+            value.ForeColor = T.Ink(kind);
+            sub.Text = detail;
+        }
+    }
+
     internal sealed class PostSidPage
     {
-        internal readonly Control View;
+        internal readonly TableLayoutPanel View = L.Stack(56, 76, -100, 56);
+        internal readonly AsanGrid Printers = new AsanGrid();
         readonly MainForm host;
-        readonly Label role = LayoutKit.Note("프린터 확인 중", true);
-        readonly Label service = LayoutKit.Note("Spooler 확인 중");
-        readonly ListBox printers = LayoutKit.List(195);
-        readonly Button reset;
+        readonly GuidanceBanner banner = new GuidanceBanner();
+        readonly MetricTile role = new MetricTile("PC 역할");
+        readonly MetricTile installed = new MetricTile("설치 프린터");
+        readonly MetricTile shared = new MetricTile("공유 프린터");
+        readonly MetricTile service = new MetricTile("스풀러 상태");
+        readonly AsanButton reset, refresh;
         int generation;
 
         internal PostSidPage(MainForm form)
         {
             host = form;
-            role.BackColor = System.Drawing.Color.Honeydew;
-            reset = LayoutKit.Button("프린터 스풀러 초기화 실행", Reset, true);
-            View = LayoutKit.Stack(LayoutKit.Row(role, service), LayoutKit.Note("설치 및 공유 프린터", true),
-                printers, LayoutKit.Note("대기 중인 모든 인쇄 작업을 지웁니다. 프린터와 드라이버, 공유 설정은 유지됩니다."), reset);
+            var tiles = new TableLayoutPanel { ColumnCount = 4, RowCount = 1, Dock = DockStyle.Fill,
+                Margin = new Padding(0, 0, 0, 6) };
+            tiles.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            foreach (var tile in new[] { role, installed, shared, service })
+            {
+                tiles.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 25));
+                tile.Margin = new Padding(0, 0, tile == service ? 0 : 6, 0);
+                tiles.Controls.Add(tile);
+            }
+            Printers.Column("Type", "구분", 94, 84);
+            Printers.Column("Name", "프린터 이름", 230, 150);
+            Printers.Column("Share", "공유 경로", 216, 130);
+            Printers.Column("Port", "포트", 114, 90);
+            Printers.Column("Driver", "드라이버", 0, 130);
+            var heading = L.Note("설치된 프린터 목록", T.Bold);
+            heading.Dock = DockStyle.Left;
+            heading.Width = 170;
+            var header = L.Strip(32, T.CardBg, new Padding(12, 6, 12, 4),
+                L.Note("초기화를 실행해도 기존 프린터, 드라이버, 공유 설정은 삭제되지 않습니다.", T.Small, true), heading);
+            reset = new AsanButton("프린터 스풀러 초기화", 176, 34, Reset, ButtonKind.Primary);
+            refresh = new AsanButton("상태 다시 확인", 116, 34, delegate { Refresh(); });
+            var actions = L.Card(L.Note("메인 프린터 PC와 클라이언트 PC 각각에서 한 번씩 실행해 주세요.", T.Small, true),
+                L.Flow(false, 8, reset, refresh));
+            actions.Margin = Padding.Empty;
+            actions.Padding = new Padding(12, 10, 12, 10);
+            View.Controls.Add(banner, 0, 0);
+            View.Controls.Add(tiles, 0, 1);
+            View.Controls.Add(L.Card(Printers, header), 0, 2);
+            View.Controls.Add(actions, 0, 3);
+            View.MinimumSize = new Size(0, 306);
+            banner.Set("Info", "프린터 상태를 확인하고 있습니다", "잠시 기다려 주세요.");
         }
 
         async void Reset(object sender, EventArgs args)
@@ -32,10 +92,11 @@ namespace AsanSidChangeTool.UI
 
         internal async void Refresh()
         {
+            if (host.Smoke) return;
             int request = ++generation;
-            role.Text = "프린터 확인 중";
-            service.Text = "Spooler 확인 중";
-            printers.Items.Clear();
+            banner.Set("Info", "프린터 상태를 확인하고 있습니다", "잠시 기다려 주세요.");
+            Printers.Rows.Clear();
+            foreach (var tile in new[] { role, installed, shared, service }) tile.Set("-", "");
             try
             {
                 var result = await Task.Run(() => host.Ops.Printers.GetStatus());
@@ -45,27 +106,55 @@ namespace AsanSidChangeTool.UI
             }
             catch (Exception ex)
             {
-                if (!host.IsDisposed && request == generation)
-                {
-                    role.Text = "역할 확인 불가";
-                    service.Text = "Spooler 조회 실패";
-                    host.Failure("사후 점검", ex);
-                }
+                if (host.IsDisposed || request != generation) return;
+                banner.Set("Error", "프린터 조회에 실패했습니다", "상태 다시 확인을 눌러 주세요.");
+                host.Failure("사후 점검", ex);
             }
         }
 
         internal void Bind(PostSidStatusReport result)
         {
-            role.Text = result.PrinterQueryError ? "역할 확인 불가" :
-                result.Role == PcPrinterRoles.Host ? "공유 프린터 호스트 PC" :
+            banner.Set(result.GuidanceLevel, result.GuidanceTitle, result.GuidanceMessage);
+            bool running = result.SpoolerStatus == "Running";
+            bool unknown = !running || result.PrinterQueryError;
+            bool main = result.Role == PcPrinterRoles.Host;
+            string roleName = unknown ? "역할 확인 불가" : main ? "메인 프린터 PC" :
                 result.Role == PcPrinterRoles.Client ? "클라이언트 PC" : "역할 확인 불가";
-            service.Text = "Spooler  ·  " + result.SpoolerStatus + "  /  " + result.SpoolerStartMode +
-                "   ·   대기 파일 " + result.QueueTotalCount + "건";
-            host.Summary = role.Text + " · " + service.Text;
-            printers.Items.Clear();
+            int shares = result.Printers.Count(p => p.Shared && !p.IsNetwork);
+            int network = result.Printers.Count(p => p.IsNetwork);
+            role.Set(roleName, unknown ? "프린터 상태 확인 필요" : main ? "공유 프린터 " + shares + "대 호스팅" : "네트워크 프린터 " + network + "대", unknown ? "Warn" : "Info");
+            installed.Set(unknown ? "확인 불가" : result.Printers.Count + "대", "인쇄 대기열 " + result.QueueTotalCount + "건",
+                unknown || result.QueueTotalCount > 0 ? "Warn" : "OK");
+            bool blocked = result.FirewallInboundTotal > 0 && result.FirewallInboundEnabled == 0;
+            string sharing = unknown ? "공유 상태 확인 필요" : result.HasPublicProfile ? "공용 네트워크 주의" :
+                blocked ? "방화벽 차단 주의" : result.FirewallInboundTotal > 0 ?
+                "공유 규칙 " + result.FirewallInboundEnabled + "/" + result.FirewallInboundTotal :
+                shares > 0 ? "이 PC에서 공유 중" : "이 PC에서 공유하지 않음";
+            shared.Set(unknown ? "확인 불가" : shares + "대", sharing,
+                unknown || blocked || result.HasPublicProfile ? "Warn" : "OK");
+            string start = result.SpoolerStartMode;
+            service.Set(running ? "실행 중" : result.SpoolerStatus == "Stopped" ? "중지됨" : "확인 필요",
+                "시작 유형 " + (start == "Auto" || start == "Automatic" ? "자동 시작" :
+                start == "Disabled" ? "사용 안 함" : start == "Manual" ? "수동" : "확인 불가"), running ? "OK" : "Error");
+            host.Summary = roleName + " · Spooler " + result.SpoolerStatus + " / " + start + " · 대기 파일 " + result.QueueTotalCount + "건";
+            Printers.Rows.Clear();
             foreach (var p in result.Printers)
-                printers.Items.Add((p.Shared ? "[공유]  " + p.ShareName : "[설치]") + "    " + p.Name + "    " + p.DriverName);
-            if (printers.Items.Count == 0) printers.Items.Add(result.PrinterQueryError ? "목록 조회 실패" : "설치된 프린터 없음");
+            {
+                bool hosted = p.Shared && !p.IsNetwork;
+                string share = hosted ? @"\\" + result.ComputerName + @"\" + p.ShareName :
+                    p.IsNetwork ? (p.PortName.StartsWith(@"\\", StringComparison.Ordinal) ? p.PortName : p.Name) : "-";
+                var row = Printers.AddRow(p, hosted ? "공유 호스트" : p.IsNetwork ? "네트워크" : "로컬",
+                    p.Name, share, p.PortName, p.DriverName);
+                AsanGrid.Badge(row.Cells[0], hosted ? "OK" : p.IsNetwork ? "Info" : "Neutral");
+            }
+            if (Printers.Rows.Count == 0)
+            {
+                var row = Printers.AddRow(null, unknown ? "확인 필요" : "안내",
+                    !running ? "스풀러 실행 상태를 확인해 주세요" : result.PrinterQueryError ? "프린터 목록 조회 실패" : "설치된 프린터가 없습니다",
+                    "-", "-", unknown ? "프린터 스풀러 초기화를 실행해 주세요." : "-");
+                AsanGrid.Badge(row.Cells[0], unknown ? "Warn" : "Info");
+            }
+            Printers.CurrentCell = null;
         }
     }
 }

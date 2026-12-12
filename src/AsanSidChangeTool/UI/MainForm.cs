@@ -1,5 +1,4 @@
-﻿using System;
-using System.Windows.Forms;
+﻿using System.Windows.Forms;
 
 namespace AsanSidChangeTool.UI
 {
@@ -7,35 +6,32 @@ namespace AsanSidChangeTool.UI
     {
         internal readonly PreSidPage Pre;
         internal readonly PostSidPage Post;
-        internal readonly Button Before, After;
-        bool post;
+        internal readonly AsanTabs Tabs = new AsanTabs();
 
-        internal MainForm(Operations ops) : base(ops, "SID 변경 사전·사후 보조 도구")
+        internal MainForm(Operations ops) : base(ops, "SID 변경 보조 도구")
         {
-            Before = LayoutKit.Button("1. 사전 작업   ·   부트로더 정리 → WinPE 부팅", delegate { Switch(false); }, true);
-            After = LayoutKit.Button("2. 사후 작업   ·   SID 변경 후 프린터 복구", delegate { Switch(true); });
             Pre = new PreSidPage(this);
             Post = new PostSidPage(this);
-            Post.View.Visible = false;
-            Body.Controls.AddRange(new Control[] { Post.View, Pre.View, LayoutKit.Row(Before, After) });
+            Tabs.TabPages.Add(Page("1. SID 변경 전 준비", Pre.View));
+            Tabs.TabPages.Add(Page("2. SID 변경 후 프린터 복구", Post.View));
+            Body.Controls.Add(Tabs);
+            Tabs.SelectedIndexChanged += delegate {
+                if (Tabs.SelectedIndex == 1 && !Smoke) Post.Refresh();
+            };
             ResumeLayout(true);
         }
 
-        void Switch(bool after)
+        static TabPage Page(string title, Control contents)
         {
-            if (post == after) return;
-            post = after;
-            Body.AutoScrollPosition = System.Drawing.Point.Empty;
-            Pre.View.Visible = !after;
-            Post.View.Visible = after;
-            LayoutKit.Style(Before, !after);
-            LayoutKit.Style(After, after);
-            if (after && !Smoke) Post.Refresh();
+            var page = new TabPage(title) { BackColor = AsanTheme.CanvasBg,
+                Padding = new Padding(10, 8, 10, 8), Font = AsanTheme.Base };
+            LayoutKit.AddScrollable(page, contents);
+            return page;
         }
 
         protected override void Reload()
         {
-            if (post) Post.Refresh();
+            if (Tabs.SelectedIndex == 1) Post.Refresh();
             else Pre.Refresh();
         }
     }
