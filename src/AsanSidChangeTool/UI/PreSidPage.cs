@@ -26,6 +26,9 @@ namespace AsanSidChangeTool.UI
         readonly Label fast = L.Pill("빠른 부팅 확인 중");
         readonly Label summary = L.Note("연결된 USB 확인 중", T.Small, true);
         readonly Label cue = L.Note("", T.Small, true);
+        internal readonly Label RamHint = L.Note("체크됨: 재부팅 시 C: 임시 영역에서 WinPE를 실행합니다 (Windows 복귀 후 자동 정리)");
+        internal readonly AsanButton RamHelp;
+        readonly Label purpose = L.Note("보조 디스크에 예전 Windows 부팅 파일이 남아 있으면, SID 변경·재부팅 시 엉뚱한 디스크로 부팅될 수 있습니다.");
         InternalBootloaderReport report;
         SidPreSidStep2ViewModel model;
         string approved = "";
@@ -49,23 +52,49 @@ namespace AsanSidChangeTool.UI
             Media.Column("Name", "USB 또는 부팅 항목 이름", 282, 180);
             Media.Column("Device", "연결 정보", 180, 140);
             Media.Column("Guide", "상태 안내", 0, 150);
-            var first = Header("1단계", "내장 디스크 부트로더 점검", diskState, Clean, Toggle, Ignore, Fold);
+            const string recovery = "데이터 삭제·포맷 없이 부트로더 폴더 이름만 변경(EFI → EFI_OLD)하므로 필요 시 언제든 원래대로 복구할 수 있습니다.";
+            var help = new AsanButton("?", 26, 26, delegate {
+                ShowHelp("잔존 부트로더 정리", recovery + "\r\nMBR 디스크는 부팅 파티션의 활성 표시도 해제합니다.");
+            }, ButtonKind.SoftTeal) { AccessibleName = "잔존 부트로더 정리 도움말" };
+            host.SetTip(help, recovery);
+            purpose.ForeColor = T.InkMuted;
+            purpose.Dock = DockStyle.Top;
+            purpose.Height = 22;
+            purpose.Padding = new Padding(10, 0, 10, 3);
+            var first = Header("1단계", "내장 디스크 부트로더 점검", diskState, help, Clean, Toggle, Ignore, Fold);
             var second = Header("2단계", "WinPE USB 선택 및 재부팅", lockedState, scan, detail);
             var pills = L.Flow(false, 6, secure, usb, fast);
             var bios = L.Strip(30, T.RowAltBg, new Padding(10, 4, 10, 2), summary, pills);
-            var actions = L.Flow(false, 8, Restart, Advanced, Firmware, Ram);
+            Ram.Text = "USB 부팅 우회 (WinPE를 C:에 임시 복사해 실행)";
+            RamHelp = new AsanButton("?", 26, 26, ShowRamHelp, ButtonKind.SoftTeal) { AccessibleName = "USB 부팅 우회 도움말" };
+            host.SetTip(RamHelp, "USB 직접 부팅이 막히면 WinPE를 C:에 임시 복사합니다.\r\nC: 여유 공간이 필요하며 Ventoy는 지원하지 않습니다.");
+            host.SetTip(Restart, "(PC가 재시동됩니다) WinPE가 열리면 SID 변경 도구를 실행하세요.");
+            host.SetTip(Advanced, "(PC가 재시동됩니다) 파란색 메뉴에서 [장치 사용]을 누르고 USB를 선택하세요.");
+            host.SetTip(Firmware, "(PC가 재시동됩니다) BIOS에서 USB 부팅 설정을 확인하고 저장 후 종료하세요.");
+            var actions = L.Flow(false, 8, Restart, Advanced, Firmware, Ram, RamHelp);
             Ram.Margin = new Padding(8, 6, 0, 0);
-            var bar = L.Strip(46, T.CardBg, new Padding(10, 7, 10, 7), cue, actions);
+            RamHelp.Margin = new Padding(2, 3, 0, 0);
+            RamHint.ForeColor = T.AsanDeep;
+            RamHint.Visible = false;
+            cue.Dock = DockStyle.Right;
+            cue.Width = 240;
+            var hintBar = L.Strip(24, T.CardBg, new Padding(10, 0, 10, 0), RamHint, cue);
+            hintBar.Dock = DockStyle.Bottom;
+            var bar = L.Strip(46, T.CardBg, new Padding(10, 7, 10, 7), actions);
             bar.Dock = DockStyle.Bottom;
-            var mediaCard = L.Card(Media, bar, bios, second);
+            var mediaCard = L.Card(Media, hintBar, bar, bios, second);
             mediaCard.Margin = new Padding(3);
             View.Controls.Add(banner, 0, 0);
-            View.Controls.Add(L.Card(Disks, first), 0, 1);
+            View.Controls.Add(L.Card(Disks, purpose, first), 0, 1);
             View.Controls.Add(mediaCard, 0, 2);
-            View.MinimumSize = new Size(0, 378);
+            View.MinimumSize = new Size(0, 432);
             Disks.SelectionChanged += delegate { UpdateGate(); };
             Media.SelectionChanged += delegate { SelectMedia(); };
-            Ram.CheckedChanged += delegate { UpdateGate(); };
+            Ram.CheckedChanged += delegate {
+                RamHint.Visible = Ram.Checked;
+                hintBar.BackColor = Ram.Checked ? T.InfoTint : T.CardBg;
+                UpdateGate();
+            };
             BindReport(null);
             BindMedia(null);
         }
@@ -149,7 +178,7 @@ namespace AsanSidChangeTool.UI
             if (risk) folded = false;
             Fold.Visible = !risk;
             Fold.Text = folded ? "펼치기" : "접기";
-            Disks.Visible = !folded;
+            Disks.Visible = purpose.Visible = !folded;
             View.RowStyles[1] = folded ? new RowStyle(SizeType.Absolute, host.Pixels(44)) :
                 new RowStyle(SizeType.Percent, risk ? 42 : 38);
             View.RowStyles[2] = new RowStyle(SizeType.Percent, folded ? 100 : risk ? 58 : 62);
@@ -239,6 +268,35 @@ namespace AsanSidChangeTool.UI
             }
         }
 
+        void ShowRamHelp(object sender, EventArgs args)
+        {
+            ShowHelp("USB 부팅 우회", "언제 사용하나요?\r\nLegacy PC, Fast Boot, 보안 부팅 등으로 USB 직접 부팅이 막힐 때 사용합니다.\r\n\r\n" +
+                "어떻게 동작하나요?\r\nUSB의 boot.wim을 C:\\_OneClickPE_Tmp에 임시 복사하고 재시동 시 WinPE를 실행합니다.\r\n\r\n" +
+                "실행 후에는 어떻게 되나요?\r\nWindows로 돌아와 이 도구를 다시 열면 임시 파일과 부팅 항목이 자동 삭제됩니다.\r\nC: 여유 공간 필요 · Ventoy 미지원");
+        }
+
+        void ShowHelp(string title, string message)
+        {
+            using (var dialog = new Form { Text = title, Icon = host.Icon, Font = T.Base, BackColor = T.CardBg,
+                AutoScaleDimensions = new SizeF(96, 96), AutoScaleMode = AutoScaleMode.Dpi,
+                FormBorderStyle = FormBorderStyle.FixedDialog, MinimizeBox = false, MaximizeBox = false,
+                ClientSize = new Size(582, 128 + TextRenderer.MeasureText(message, T.Base, new Size(530, 1000),
+                    TextFormatFlags.WordBreak).Height), StartPosition = FormStartPosition.CenterParent })
+            {
+                var heading = L.Note(title, T.Metric);
+                heading.ForeColor = Color.White;
+                var close = new AsanButton("닫기", 88, 32, null, ButtonKind.Primary) { DialogResult = DialogResult.Cancel };
+                var footer = L.Strip(50, T.MetaBarBg, new Padding(16, 9, 16, 9), L.Flow(true, 0, close));
+                footer.Dock = DockStyle.Bottom;
+                var body = L.Note(message, T.Base);
+                body.Padding = new Padding(18, 0, 18, 0);
+                dialog.Controls.AddRange(new Control[] { body, footer, L.Strip(42, T.HeaderBg, new Padding(16, 0, 16, 0), heading) });
+                dialog.CancelButton = close;
+                if (host.Smoke) { dialog.Opacity = 0; dialog.ShowInTaskbar = false; }
+                dialog.ShowDialog(host);
+            }
+        }
+
         void SelectMedia()
         {
             var u = Selected;
@@ -247,7 +305,6 @@ namespace AsanSidChangeTool.UI
                 @"sources\boot.wim이 있는 표준 WinPE가 필요합니다.";
             bool recommend = Ram.Enabled && (!u.CanUefiDirectBoot || !model.Bios.IsUefi ||
                 model.Bios.FastBootWarn || model.Bios.IsSecureBootActiveOrConflict);
-            Ram.Text = "C: RAMDISK 고속 부팅 사용" + (recommend ? "  [권장]" : "");
             Ram.Checked = recommend;
             UpdateGate();
         }
@@ -325,6 +382,7 @@ namespace AsanSidChangeTool.UI
                 ok.Allow(false, "영문 IGNORE를 입력하면 활성화됩니다.");
                 input.TextChanged += delegate { ok.Allow(input.Text == "IGNORE", "영문 IGNORE를 입력하면 활성화됩니다."); };
                 host.RouteTips(dialog);
+                if (host.Smoke) { dialog.Opacity = 0; dialog.ShowInTaskbar = false; }
                 if (dialog.ShowDialog(host) != DialogResult.OK || input.Text != "IGNORE") return;
                 approved = input.Text;
                 host.Notify("1단계 위험 확인 완료 · 잔존 부트로더 유지");
@@ -349,8 +407,10 @@ namespace AsanSidChangeTool.UI
         async void CleanClick(object sender, EventArgs args)
         {
             var current = report;
-            string targets = string.Join(Environment.NewLine, current.ActionableConflictItems.Select(Operations.DiskText));
-            await host.RunConfirmed(targets + "\nEFI 또는 MBR 부팅 파일을 _OLD로 변경하고 대상 MBR을 비활성화할까요?",
+            string targets = string.Join(", ", current.ActionableConflictItems.Select(d => "Disk " + d.DiskNumber + " (" + d.Model + ")"));
+            var methods = current.ActionableConflictItems.Select(d => d.BootType == BootloaderTypes.MbrActive
+                ? "MBR 부팅 파일 이름에 _OLD 추가 및 활성 표시 해제" : "EFI → EFI_OLD").Distinct();
+            await host.RunConfirmed("정리 대상  " + targets + "\n" + string.Join(" · ", methods) + " — 데이터 삭제나 포맷 없이 진행할까요?",
                 () => host.Ops.Clean(current), Refresh);
         }
 
@@ -361,10 +421,12 @@ namespace AsanSidChangeTool.UI
             bool firmware = sender == Firmware;
             var current = report;
             var riskCode = approved;
-            string target = usb == null ? ((Button)sender).Text :
-                Operations.UsbText(usb) + (ram ? "\nC: RAMDISK에 복사" : "\nUEFI 직접 부팅");
-            await host.RunConfirmed(target + "\n저장하지 않은 작업이 사라질 수 있습니다. 지금 재부팅할까요?",
-                () => host.Ops.Boot(current, riskCode, usb, ram, firmware), Refresh);
+            if (model == null || Operations.Locked(current, riskCode) || (sender == Restart && usb == null)) return;
+            using (var dialog = new RebootCountdownDialog(usb, ram, firmware, model.Bios))
+            {
+                await host.RunConfirmed(() => dialog.ShowDialog(host) == DialogResult.OK,
+                    () => host.Ops.Boot(current, riskCode, usb, ram, firmware), Refresh);
+            }
         }
     }
 }

@@ -652,6 +652,7 @@ namespace AsanSidChangeTool.Services
                 if (_diagnostics != null) _diagnostics.CaptureExceptionAndSave("POST_SID_STATUS", ex, "대기열 경로", "");
             }
 
+            report.QueueQueryError = true;
             if (_adapter.QueueDirectoryExists(report.QueueDirectory))
             {
                 try
@@ -664,6 +665,7 @@ namespace AsanSidChangeTool.Services
                         if (IsSplOrShdFile(qFiles[i])) splShd++;
                     }
                     report.QueueSplShdCount = splShd;
+                    report.QueueQueryError = false;
                 }
                 catch
                 {

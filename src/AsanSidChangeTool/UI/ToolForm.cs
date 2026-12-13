@@ -34,7 +34,17 @@ namespace AsanSidChangeTool.UI
         string path, machineSid;
         bool writing, expanded;
         internal string Summary = "";
-        internal bool Smoke;
+        internal bool Smoke
+        {
+            get { return smoke; }
+            set
+            {
+                smoke = value;
+                ShowInTaskbar = !value;
+                Opacity = value ? 0 : 1;
+            }
+        }
+        bool smoke;
 
         protected ToolForm(Operations ops, string title, bool recovery = false)
         {
@@ -255,10 +265,15 @@ namespace AsanSidChangeTool.UI
             catch (System.Runtime.InteropServices.ExternalException) { ShowFile(saved, "진단 리포트 저장 완료 · 복사 실패"); }
         }
 
-        internal async Task RunConfirmed(string question, Func<string> action, Action reload)
+        internal Task RunConfirmed(string question, Func<string> action, Action reload)
         {
-            if (writing || Smoke || MessageBox.Show(this, question, "작업 확인", MessageBoxButtons.YesNo,
-                MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+            return RunConfirmed(() => MessageBox.Show(this, question, "작업 확인", MessageBoxButtons.YesNo,
+                MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) == DialogResult.Yes, action, reload);
+        }
+
+        internal async Task RunConfirmed(Func<bool> confirm, Func<string> action, Action reload)
+        {
+            if (writing || Smoke || !confirm()) return;
             writing = true;
             Body.Enabled = refresh.Enabled = false;
             Notify("작업 중입니다. 완료될 때까지 기다려 주세요.");

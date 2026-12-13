@@ -88,6 +88,7 @@ namespace AsanSidChangeTool.Models
         public string SpoolerStartMode { get; set; }
         public string QueueDirectory { get; set; }
         public int QueueTotalCount { get; set; }
+        public bool QueueQueryError { get; set; }
         public int QueueSplShdCount { get; set; }
         public bool PrinterQueryError { get; set; }
         public List<InstalledPrinterInfo> Printers { get; set; }

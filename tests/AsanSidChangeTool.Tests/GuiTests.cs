@@ -174,6 +174,14 @@ namespace AsanSidChangeTool.Tests
 
         static void CheckLayout(Control parent)
         {
+            var children = parent.Controls.Cast<Control>().Where(c => c.Visible && !(c is ScrollBar)).ToArray();
+            if (parent is FlowLayoutPanel || parent is Panel && !(parent is TabPage))
+            {
+                for (int i = 0; i < children.Length; i++)
+                    for (int j = 0; j < i; j++)
+                        Assert.False(children[i].Bounds.IntersectsWith(children[j].Bounds),
+                            "컨트롤 겹침 " + children[i].Text + children[i].Bounds + " / " + children[j].Text + children[j].Bounds);
+            }
             foreach (Control c in parent.Controls)
             {
                 if (!c.Visible) continue;
@@ -192,6 +200,125 @@ namespace AsanSidChangeTool.Tests
             }
         }
 
+        static void CheckCountdown(string command, DialogResult expected)
+        {
+            int calls = 0;
+            bool focused = false;
+            var bios = new SidBiosDiagnosticViewModel();
+            using (var host = new MainForm(new Operations(new AutoDiagnosticService())))
+            using (var dialog = new RebootCountdownDialog(null, false, false, bios, command == "timer" ? 10 : 1000))
+            {
+                dialog.Opacity = 0;
+                dialog.Shown += delegate {
+                    focused = dialog.ActiveControl == dialog.CancelButton;
+                    if (command == "timer") return;
+                    dialog.BeginInvoke(new Action(delegate {
+                        if (command == "close") dialog.Close();
+                        else if (command == "now") dialog.RestartNow.PerformClick();
+                        else if (command == "cancel") dialog.CancelButton.PerformClick();
+                        else
+                        {
+                            var key = typeof(Form).GetMethod("ProcessDialogKey",
+                                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+                            key.Invoke(dialog, new object[] { Keys.Escape });
+                        }
+                    }));
+                };
+                var work = host.RunConfirmed(() => dialog.ShowDialog() == DialogResult.OK,
+                    () => { calls++; return "모의 재시동"; }, delegate { });
+                var watch = System.Diagnostics.Stopwatch.StartNew();
+                while (!work.IsCompleted && watch.ElapsedMilliseconds < 3000) Application.DoEvents();
+                Assert.True(work.IsCompleted && !work.IsFaulted, "실행 경로 완료");
+                Assert.True(focused, "취소 기본 포커스");
+                Assert.Equal(expected, dialog.DialogResult, command);
+                Assert.Equal(expected == DialogResult.Cancel ? 0 : 1, calls, "재부팅 게이트웨이 " + command);
+            }
+        }
+
+        [Fact]
+        public static void CountdownCancellationBlocksReboot()
+        {
+            foreach (var command in new[] { "cancel", "escape", "close" }) CheckCountdown(command, DialogResult.Cancel);
+        }
+
+        [Fact]
+        public static void CountdownApprovalAndTimeoutRunOnce()
+        {
+            CheckCountdown("now", DialogResult.OK);
+            CheckCountdown("timer", DialogResult.OK);
+        }
+
+        [Fact]
+        public static void CountdownLayoutAtMultipleScales()
+        {
+            foreach (float scale in new[] { 1f, 1.25f, 1.5f })
+            using (var dialog = new RebootCountdownDialog(null, false, true,
+                new SidBiosDiagnosticViewModel { DisplayVendor = "HP", BiosSetupKey = "F10", BootMenuKey = "F9" }))
+            {
+                dialog.Opacity = 0;
+                dialog.Show();
+                Application.DoEvents();
+                dialog.Scale(new SizeF(scale, scale));
+                ScaleFont(dialog, scale);
+                CheckLayout(dialog);
+                dialog.Close();
+            }
+        }
+
+        [Fact]
+        public static void CountdownDescribesEachDestination()
+        {
+            var bios = new SidBiosDiagnosticViewModel { DisplayVendor = "HP", BiosSetupKey = "F10", BootMenuKey = "F9" };
+            var usb = new SidUsbCandidateViewModel { DisplayLabel = "Test USB", DiskNumber = 2 };
+            using (var advanced = new RebootCountdownDialog(null, false, false, bios))
+            using (var setup = new RebootCountdownDialog(null, false, true, bios))
+            using (var direct = new RebootCountdownDialog(usb, false, false, bios))
+            using (var ram = new RebootCountdownDialog(usb, true, false, bios))
+            {
+                Assert.Contains("[장치 사용]", advanced.Description, "고급 부팅");
+                Assert.Contains("BIOS 설정 F10", setup.Description, "BIOS 진입 키");
+                Assert.Contains("부팅 메뉴 F9", setup.Description, "부팅 메뉴 키");
+                Assert.Contains("Test USB", direct.Description, "대상 이름");
+                Assert.Contains("UEFI 직접 부팅", direct.Description, "직접 부팅");
+                Assert.Contains("C: 임시 복사 RAMDISK", ram.Description, "우회 부팅");
+            }
+        }
+
+        [Fact]
+        public static void PrinterStatusShowsChangesAndTime()
+        {
+            var old = new PostSidStatusReport { SpoolerStatus = "Stopped", QueueTotalCount = 3 };
+            var current = new PostSidStatusReport { SpoolerStatus = "Running" };
+            var time = new DateTime(2026, 12, 13, 14, 22, 5);
+            string summary = PostSidPage.StatusSummary(old, current, time);
+            Assert.Contains("14:22:05", summary, "완료 시각");
+            Assert.Contains("스풀러 중지 → 실행 중", summary, "서비스 전환");
+            Assert.Contains("대기열 3건 → 0건", summary, "잔여 작업 변화");
+            Assert.Contains("정상", summary, "정상 판정");
+            Assert.DoesNotContain("→", PostSidPage.StatusSummary(current, current, time), "변화 없음");
+            current.QueueQueryError = true;
+            Assert.Contains("대기열 조회 실패", PostSidPage.StatusSummary(null, current, time), "조회 오류");
+        }
+
+        [Fact]
+        public static void RamHelpExplainsTemporaryFiles()
+        {
+            using (var form = ShowMain())
+            {
+                string message = "";
+                form.BeginInvoke(new Action(delegate {
+                    var popup = form.OwnedForms.Single();
+                    message = popup.Controls.OfType<Label>().Single().Text;
+                    popup.Close();
+                }));
+                form.Pre.RamHelp.PerformClick();
+                Assert.Contains("Legacy", message, "사용 조건");
+                Assert.Contains(@"C:\_OneClickPE_Tmp", message, "임시 복사 위치");
+                Assert.Contains("다시 열면", message, "정리 시점");
+                Assert.Contains("Ventoy 미지원", message, "제약");
+            }
+        }
+
         [Fact]
         public static void CompactShellAndLogDrawer()
         {
@@ -199,6 +326,12 @@ namespace AsanSidChangeTool.Tests
             {
                 var page = form.Pre;
                 page.BindReport(Report(false));
+                Assert.Equal("USB 부팅 우회 (WinPE를 C:에 임시 복사해 실행)", page.Ram.Text, "우회 옵션");
+                Assert.True(page.RamHelp.Visible && page.RamHelp.Text == "?" && page.RamHint.Visible, "도움말과 권장 옵션 힌트");
+                page.Ram.Checked = false;
+                Assert.False(page.RamHint.Visible, "해제 시 힌트 숨김");
+                page.Ram.Checked = true;
+                Assert.True(page.RamHint.Visible, "선택 시 힌트 표시");
                 int workspace = form.Body.Height;
                 page.Fold.PerformClick();
                 Assert.True(!page.Disks.Visible && page.Media.Visible, "1단계 접기");
@@ -253,6 +386,7 @@ namespace AsanSidChangeTool.Tests
                     "USB 목록 표시 공간");
                 CheckLayout(form);
                 form.Tabs.SelectedIndex = 1;
+                form.Post.Bind(new PostSidStatusReport { SpoolerStatus = "Stopped", QueueTotalCount = 3 });
                 form.Post.Bind(new PostSidStatusReport { Role = PcPrinterRoles.Host, SpoolerStatus = "Running",
                     ComputerName = "TEST-PC", SpoolerStartMode = "Auto", GuidanceLevel = "OK",
                     GuidanceTitle = "메인 프린터 PC로 확인되었습니다", GuidanceMessage = "스풀러 초기화를 실행해 주세요.",
@@ -261,6 +395,7 @@ namespace AsanSidChangeTool.Tests
                 Assert.Equal(5, form.Post.Printers.ColumnCount, "프린터 열");
                 Assert.Equal(1, form.Post.Printers.RowCount, "프린터 행");
                 Assert.Equal(4, form.Post.View.GetControlFromPosition(0, 1).Controls.OfType<MetricTile>().Count(), "메트릭 타일");
+                CheckLayout(form);
                 form.LogButton.PerformClick();
                 Assert.True(form.Post.View.Visible && !form.Pre.View.Visible, "사후 작업");
                 CheckLayout(form);

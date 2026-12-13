@@ -128,6 +128,16 @@ namespace AsanSidChangeTool.Tests
     public sealed class PostSidSpoolerTests
     {
         [Fact]
+        public void QueueFailureIsNotAnEmptyQueue()
+        {
+            var mock = new MockSpoolerSystemAdapter { ThrowOnGetQueueFiles = true };
+            var service = new PostSidSpoolerService(mock, null);
+            Assert.True(service.GetStatus().QueueQueryError, "목록 조회 예외");
+            mock.ThrowOnGetQueueFiles = false;
+            Assert.False(service.GetStatus().QueueQueryError, "빈 대기열 조회 성공");
+        }
+
+        [Fact]
         public void GetStatus_DistinguishesHostVsClient_ChecksPublicFirewallWarnings_AndNeverTestsSelfSmb()
         {
             // 1) Host PC hosting a shared local printer on a Public network
