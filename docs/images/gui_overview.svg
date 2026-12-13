@@ -1,12 +1,13 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1052 360" role="img" aria-labelledby="title desc">
-  <title id="title">SID 변경 보조 도구 v3.0.1 화면 예시</title>
-  <desc id="desc">4구역 화면 구성. 사전 작업의 분리 부팅 경고와 디스크 및 USB 표, 사후 작업의 프린터 표와 장치 및 프린터 열기 버튼을 보여 줍니다.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1052 545" role="img" aria-labelledby="title desc">
+  <title id="title">SID 변경 보조 도구 v3.0.2 화면 예시</title>
+  <desc id="desc">사전 작업의 USB 부팅 우회 옵션, 사후 작업의 고전 장치 및 프린터 열기, 7초 재시동 확인 창을 보여 줍니다.</desc>
   <style>
     text{font:8px 'Malgun Gothic','Noto Sans KR',sans-serif;fill:#142223}
     .bold,.white{font-weight:bold}.white{fill:#fff}.sub{fill:#cae8e7;font-size:7px}.title{font-size:10px}
     .card,.button,.inactive{fill:#fff;stroke:#c6d4d3}.inactive{fill:#d9e7e6}
     .grid{fill:#0b4f51}.primary{fill:#006769}.mint{fill:#e4f2f1;stroke:#5fa09e}
     .disabled{fill:#f1f3f3;stroke:#c0cccc;stroke-dasharray:2 2}.center{text-anchor:middle}
+    .muted{fill:#506365}.info{fill:#004d4f}.caution{fill:#9a4700}
   </style>
   <defs>
     <g id="symbol">
@@ -20,38 +21,47 @@
   <g transform="translate(0 0)">
   <rect width="520" height="360" fill="#e7eeee" stroke="#c6d4d3"/>
   <rect width="520" height="26" fill="#005658"/><use href="#symbol" x="8" y="3"/>
-  <text class="white title" x="34" y="12">SID 변경 보조 도구</text><text class="sub" x="34" y="22">WinPE 부팅 준비와 프린터 복구를 안내합니다 · v3.0.1</text>
+  <text class="white title" x="34" y="12">SID 변경 보조 도구</text><text class="sub" x="34" y="22">WinPE 부팅 준비와 프린터 복구를 안내합니다 · v3.0.2</text>
   <text class="white" x="376" y="17">로컬 PC 실행　새로고침　진단 리포트</text>
   <rect y="26" width="520" height="1" fill="#f68b1f"/><rect y="27" width="520" height="14" fill="#edf3f3"/>
   <text x="9" y="37">예시 PC · Windows 11 · UEFI 부팅</text><text x="447" y="37">Machine SID · 복사</text>
-  <rect y="41" width="520" height="18" fill="#c0392b"/><text x="9" y="53" class="white">분리 부팅 감지 · 자동 작업 차단</text>
-  <g transform="translate(0 59)">
+  <g transform="translate(0 41)">
     <rect x="8" y="4" width="110" height="17" class="card"/>
     <rect x="118" y="4" width="110" height="17" class="inactive"/>
     <rect x="8" y="4" width="110" height="2" fill="#006769"/>
     <text x="23" y="15">1. SID 변경 전 준비</text><text x="125" y="15">2. SID 변경 후 프린터 복구</text>
-    <rect x="14" y="26" width="492" height="25" fill="#fdecea"/>
-    <rect x="14" y="26" width="2" height="25" fill="#c0392b"/>
-    <text class="bold" x="23" y="37">Windows와 부팅 파티션 위치를 확인해 주세요</text>
-    <text x="23" y="47">부팅 디스크와 시스템 디스크가 서로 달라 자동 작업을 차단했습니다.</text>
+    <rect x="14" y="26" width="492" height="25" fill="#e4f2f1"/>
+    <rect x="14" y="26" width="2" height="25" fill="#006769"/>
+    <text class="bold" x="23" y="37">USB와 부팅 방식을 확인하세요</text>
+    <text x="23" y="47">보조 디스크 점검을 마쳤습니다. USB를 선택한 뒤 2단계에서 재시동할 수 있습니다.</text>
   </g>
   <rect y="341" width="520" height="19" fill="white" stroke="#c6d4d3"/>
-  <text x="9" y="354">내장 디스크 점검 경고</text>
+  <text x="9" y="354">내장 디스크 점검 완료</text>
   <text x="383" y="354">진단 리포트　　상세 로그 보기</text>
 
-    <rect class="card" x="14" y="115" width="492" height="82"/><text class="bold" x="22" y="129">1단계　내장 디스크 부트로더 점검</text>
-    <rect class="disabled" x="407" y="117" width="94" height="18"/><text class="ink center" x="454" y="129">잔존 부트로더 정리</text>
+    <rect class="card" x="14" y="96" width="492" height="101"/>
+    <text class="bold" x="22" y="111">1단계　내장 디스크 부트로더 점검</text>
+    <text class="muted" x="22" y="127">보조 디스크에 남은 Windows 부팅 파일 때문에 재시동 시 다른 디스크로 부팅될 수 있습니다.</text>
+    <rect class="mint" x="386" y="100" width="16" height="16"/><text class="center" x="394" y="111">?</text>
+    <rect class="disabled" x="407" y="100" width="94" height="16"/><text class="muted center" x="454" y="111">잔존 부트로더 정리</text>
     <rect class="grid" x="14" y="137" width="492" height="17"/><text class="white" x="21" y="149">디스크</text><text class="white" x="84" y="149">모델명</text><text class="white" x="208" y="149">용량</text><text class="white" x="267" y="149">방식</text><text class="white" x="324" y="149">부트 영역</text><text class="white" x="406" y="149">점검 상태</text><rect x="14" y="154" width="492" height="17" fill="#e4f2f1"/><text x="21" y="166">Disk 0</text><text x="84" y="166">예시 NVMe</text><text x="208" y="166">476.9 GB</text><text x="267" y="166">GPT</text><text x="324" y="166">EFI #1</text><text x="406" y="166">현재 Windows 보호됨</text>
     <rect class="card" x="14" y="201" width="492" height="132"/><text class="bold" x="22" y="215">2단계　WinPE USB 선택 및 재부팅</text>
-    <text x="22" y="225">보안 부팅 꺼짐　　USB 부팅 허용　　1단계 정리 후 활성화</text>
+    <text x="22" y="225">보안 부팅 꺼짐　　USB 부팅 허용</text>
     <rect class="grid" x="14" y="229" width="492" height="17"/><text class="white" x="21" y="241">구분</text><text class="white" x="88" y="241">일치 수준</text><text class="white" x="177" y="241">USB 또는 부팅 항목 이름</text><text class="white" x="315" y="241">연결 정보</text><text class="white" x="406" y="241">상태 안내</text><rect x="14" y="246" width="492" height="17" fill="#e4f2f1"/><text x="21" y="258">부팅 대상</text><text x="88" y="258">정확 일치</text><text x="177" y="258">예시 WinPE USB</text><text x="315" y="258">Disk 2</text><text x="406" y="258">부팅 준비 완료</text>
-    <rect class="disabled" x="21" y="309" width="95" height="18"/><text class="ink center" x="68.5" y="321">선택한 USB로 재부팅</text><rect class="disabled" x="120" y="309" width="82" height="18"/><text class="ink center" x="161" y="321">고급 부팅으로 이동</text><rect class="disabled" x="206" y="309" width="73" height="18"/><text class="ink center" x="242.5" y="321">BIOS 설정 열기</text>
-    <text x="286" y="321">☐ C: RAMDISK 고속 부팅 사용</text>
+    <rect class="primary" x="21" y="297" width="86" height="18"/><text class="white center" x="64" y="309">선택한 USB로 재부팅</text>
+    <rect class="button" x="112" y="297" width="80" height="18"/><text class="center" x="152" y="309">고급 부팅으로 이동</text>
+    <rect class="button" x="197" y="297" width="66" height="18"/><text class="center" x="230" y="309">BIOS 설정 열기</text>
+    <rect x="271" y="302" width="9" height="9" rx="1.5" fill="#006769"/>
+    <path d="m273 306 2 2 3-4" fill="none" stroke="#fff" stroke-linecap="round"/>
+    <text x="284" y="309">USB 부팅 우회 (WinPE를 C:에 임시 복사해 실행)</text>
+    <rect class="mint" x="479" y="299" width="15" height="15"/><text class="center" x="486.5" y="310">?</text>
+    <rect x="15" y="318" width="490" height="14" fill="#e2f3f9"/>
+    <text class="info" x="22" y="328">체크됨: 재부팅 시 C: 임시 영역에서 WinPE를 실행합니다 (Windows 복귀 후 자동 정리)</text>
   </g>
   <g transform="translate(532 0)">
   <rect width="520" height="360" fill="#e7eeee" stroke="#c6d4d3"/>
   <rect width="520" height="26" fill="#005658"/><use href="#symbol" x="8" y="3"/>
-  <text class="white title" x="34" y="12">SID 변경 보조 도구</text><text class="sub" x="34" y="22">WinPE 부팅 준비와 프린터 복구를 안내합니다 · v3.0.1</text>
+  <text class="white title" x="34" y="12">SID 변경 보조 도구</text><text class="sub" x="34" y="22">WinPE 부팅 준비와 프린터 복구를 안내합니다 · v3.0.2</text>
   <text class="white" x="376" y="17">로컬 PC 실행　새로고침　진단 리포트</text>
   <rect y="26" width="520" height="1" fill="#f68b1f"/><rect y="27" width="520" height="14" fill="#edf3f3"/>
   <text x="9" y="37">예시 PC · Windows 11 · UEFI 부팅</text><text x="447" y="37">Machine SID · 복사</text>
@@ -63,17 +73,33 @@
     <text x="23" y="15">1. SID 변경 전 준비</text><text x="125" y="15">2. SID 변경 후 프린터 복구</text>
     <rect x="14" y="26" width="492" height="25" fill="#e4f2f1"/>
     <rect x="14" y="26" width="2" height="25" fill="#006769"/>
-    <text class="bold" x="23" y="37">메인 프린터 PC로 확인되었습니다</text>
-    <text x="23" y="47">SID 변경을 마쳤다면 프린터 스풀러를 초기화해 주세요.</text>
+    <text class="bold" x="23" y="37">SID 변경 후 공유 프린터가 연결되지 않거나 인쇄가 멈출 때 사용합니다.</text>
+    <text x="23" y="47">① 스풀러 초기화 → ② 장치 및 프린터에서 포트 확인 → ③ 상태 다시 확인</text>
   </g>
   <rect y="303" width="520" height="57" fill="white" stroke="#c6d4d3"/>
-  <text x="9" y="316">프린터 상태 확인 완료</text>
+  <text class="info" x="9" y="316">상태 확인 완료 (09:15:10) · 스풀러 중지 → 실행 중 · 대기열 3건 → 0건 · 프린터 2대 — 정상</text>
   <text x="383" y="316">진단 리포트　　상세 로그 접기</text>
-  <rect x="8" y="322" width="504" height="34" fill="#162223"/><text class="sub" x="14" y="334">[09:15:10] 프린터 상태 확인 완료</text>
+  <rect x="8" y="322" width="504" height="34" fill="#162223"/><text class="sub" x="14" y="334">[09:15:10] 스풀러 중지 → 실행 중 · 대기열 3건 → 0건</text>
     <rect class="card" x="14" y="96" width="120" height="36"/><text x="22" y="109">PC 역할</text><text class="bold" x="22" y="122">메인 프린터 PC</text><rect class="card" x="138" y="96" width="120" height="36"/><text x="146" y="109">설치 프린터</text><text class="bold" x="146" y="122">2대</text><rect class="card" x="262" y="96" width="120" height="36"/><text x="270" y="109">공유 프린터</text><text class="bold" x="270" y="122">1대</text><rect class="card" x="386" y="96" width="120" height="36"/><text x="394" y="109">스풀러 상태</text><text class="bold" x="394" y="122">실행 중</text>
     <rect class="card" x="14" y="136" width="492" height="131"/><text class="bold" x="22" y="150">설치된 프린터 목록</text>
     <rect class="grid" x="14" y="155" width="492" height="17"/><text class="white" x="21" y="167">구분</text><text class="white" x="88" y="167">프린터 이름</text><text class="white" x="203" y="167">공유 경로</text><text class="white" x="337" y="167">포트</text><text class="white" x="410" y="167">드라이버</text><rect x="14" y="172" width="492" height="17" fill="#e4f2f1"/><text x="21" y="184">공유 호스트</text><text x="88" y="184">예시 프린터</text><text x="203" y="184">공유 프린터 1</text><text x="337" y="184">USB001</text><text x="410" y="184">예시 드라이버</text><rect x="14" y="189" width="492" height="17" fill="#f4f8f8"/><text x="21" y="201">로컬</text><text x="88" y="201">Microsoft Print to PDF</text><text x="203" y="201">-</text><text x="337" y="201">PORTPROMPT</text><text x="410" y="201">Microsoft</text>
     <rect class="card" x="14" y="272" width="492" height="25"/>
-    <rect class="primary" x="21" y="276" width="99" height="18"/><text class="white center" x="70.5" y="288">프린터 스풀러 초기화</text><rect class="mint" x="124" y="276" width="92" height="18"/><text class="ink center" x="170" y="288">장치 및 프린터 열기</text><rect class="button" x="220" y="276" width="72" height="18"/><text class="ink center" x="256" y="288">상태 다시 확인</text>
+    <rect class="primary" x="21" y="276" width="99" height="18"/><text class="white center" x="70.5" y="288">프린터 스풀러 초기화</text><rect class="mint" x="124" y="276" width="92" height="18"/><text class="center" x="170" y="288">장치 및 프린터 열기</text><rect class="button" x="220" y="276" width="72" height="18"/><text class="ink center" x="256" y="288">상태 다시 확인</text>
+  </g>
+  <g transform="translate(327 375)">
+    <rect class="card" width="398" height="169"/>
+    <rect width="398" height="23" fill="#005658"/>
+    <text class="white title" x="12" y="15">선택한 USB로 1회 부팅 재시동</text>
+    <rect y="23" width="398" height="2" fill="#f68b1f"/>
+    <text x="12" y="44">대상 USB · Disk 2　예시 WinPE USB</text>
+    <text x="12" y="59">부팅 방식 · C: 임시 복사 RAMDISK</text>
+    <rect y="75" width="398" height="20" fill="#fff1de"/>
+    <text class="caution bold" x="12" y="88">작업 중인 문서를 모두 저장했는지 확인하세요.</text>
+    <text class="info bold" x="12" y="110">7초 후 자동으로 재시동합니다...</text>
+    <rect x="12" y="119" width="374" height="5" fill="#e7eeee"/>
+    <rect x="12" y="119" width="374" height="5" fill="#006769"/>
+    <rect y="137" width="398" height="31" fill="#edf3f3"/>
+    <rect class="button" x="215" y="143" width="71" height="19"/><text class="center" x="250.5" y="155">취소 (Esc)</text>
+    <rect x="294" y="143" width="92" height="19" fill="#e07008"/><text class="white center" x="340" y="155">지금 바로 재시동</text>
   </g>
 </svg>

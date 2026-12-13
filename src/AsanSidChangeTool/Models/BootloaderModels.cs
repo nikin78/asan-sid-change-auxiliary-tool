@@ -6,7 +6,7 @@ namespace AsanSidChangeTool.Models
 {
     public static class SidToolConstants
     {
-        public const string ToolVersion = "3.0.1";
+        public const string ToolVersion = "3.0.2";
         public const string ProductDisplayName = "SID 변경 사전·사후 보조 툴";
     }
 
